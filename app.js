@@ -7576,6 +7576,42 @@ function createTitleFilterToggle(pageId){
   return info
 }
 
+function setMusicTabReorderMode(enabled){
+  musicTabReorderMode = enabled
+  const row = sections.querySelector('.tab-row')
+  if(!row) return
+  row.classList.toggle('music-tab-reorder-mode', enabled)
+
+  row.querySelectorAll('.main-tab-wrap').forEach((wrap)=>{
+    const info = wrap.querySelector('.music-tab-title-filter-toggle')
+    if(enabled && !info){
+      const button = createTitleFilterToggle(MUSIC_PAGE_ID)
+      button.classList.add('music-tab-title-filter-toggle')
+      wrap.appendChild(button)
+    }else if(!enabled && info){
+      info.remove()
+    }
+  })
+
+  const hint = row.querySelector('.music-tab-reorder-hint')
+  if(enabled && !hint){
+    const reorderHint = document.createElement('span')
+    reorderHint.className = 'music-tab-reorder-hint'
+    reorderHint.textContent = 'Reorder: left-click moves left · right-click moves right · hold a tab to exit'
+    row.appendChild(reorderHint)
+  }else if(!enabled && hint){
+    hint.remove()
+  }
+
+  row.querySelectorAll('.main-tab-wrap > .main-tab').forEach((button)=>{
+    const label = button.getAttribute('data-music-tab-label')
+    if(!label) return
+    button.title = enabled
+      ? `${label} — left-click to move left; right-click to move right; hold to exit reorder mode`
+      : `${label} — hold to enter reorder mode`
+  })
+}
+
 function renderTabBar(pageId){
   const pid = normalizePageId(pageId)
   const tabs = getPageTabs(pid)
@@ -7595,17 +7631,17 @@ function renderTabBar(pageId){
     const tabLabel = (pid!=='home' && tab.id==='default') ? getPageTitle(pid) : tab.title
     button.textContent = tabLabel
     button.title = tabLabel
+    if(isMusicPage(pid)) button.setAttribute('data-music-tab-label', tabLabel)
     const holdPress = attachLongPress(button, ()=>{
       if(isMusicPage(pid)){
-        musicTabReorderMode = !musicTabReorderMode
-        render()
+        setMusicTabReorderMode(!musicTabReorderMode)
       }else{
         openTabHoldDialog(pid, tab.id)
       }
     })
     button.addEventListener('click', ()=>{
       if(holdPress.consume()) return
-      if(musicReordering){
+      if(isMusicPage(pid) && musicTabReorderMode){
         moveTabInPage(pid, tab.id, -1)
         return
       }
@@ -7623,7 +7659,11 @@ function renderTabBar(pageId){
     }
 
     wrap.appendChild(button)
-    if(musicReordering) wrap.appendChild(createTitleFilterToggle(pid))
+    if(musicReordering){
+      const info = createTitleFilterToggle(pid)
+      info.classList.add('music-tab-title-filter-toggle')
+      wrap.appendChild(info)
+    }
     if(!isJournalPage(pid) && !isMusicPage(pid)){
       const thumbnailBtn = document.createElement('button')
       thumbnailBtn.type = 'button'

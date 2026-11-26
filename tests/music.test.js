@@ -91,8 +91,10 @@ test('music durations use total minutes and two-digit seconds', () => {
 })
 
 const titleFilterToggleFunction = appSource.match(/function createTitleFilterToggle\(pageId\)\{[\s\S]*?\n\}/)
+const setMusicTabReorderModeFunction = appSource.match(/function setMusicTabReorderMode\(enabled\)\{[\s\S]*?\n\}/)
 const renderTabBarFunction = appSource.match(/function renderTabBar\(pageId\)\{[\s\S]*?\n\}\n\nfunction render\(\)/)
 assert.ok(titleFilterToggleFunction)
+assert.ok(setMusicTabReorderModeFunction)
 assert.ok(renderTabBarFunction)
 
 test('Music tab title-filter info controls appear only in reorder mode', () => {
@@ -103,23 +105,70 @@ test('Music tab title-filter info controls appear only in reorder mode', () => {
       this.listeners = {}
       this.style = {}
       this.attributes = {}
+      this.classList = {
+        add:(value)=>{
+          if(!this.classList.contains(value)) this.className = `${this.className || ''} ${value}`.trim()
+        },
+        remove:(value)=>{
+          this.className = (this.className || '').split(/\s+/).filter((entry)=>entry!==value).join(' ')
+        },
+        contains:(value)=>(this.className || '').split(/\s+/).includes(value),
+        toggle:(value, force)=>{
+          const shouldAdd = force === undefined ? !this.classList.contains(value) : force
+          if(shouldAdd) this.classList.add(value)
+          else this.classList.remove(value)
+          return shouldAdd
+        }
+      }
     }
-    appendChild(child){ this.children.push(child); return child }
+    appendChild(child){ this.children.push(child); child.parentNode = this; return child }
     addEventListener(type, handler){ this.listeners[type] = handler }
     setAttribute(name, value){ this.attributes[name] = value }
+    getAttribute(name){ return this.attributes[name] || null }
+    querySelector(selector){
+      return this.children.find((child)=>{
+        if(selector === '.music-tab-title-filter-toggle') return child.classList.contains('music-tab-title-filter-toggle')
+        if(selector === '.music-tab-reorder-hint') return child.classList.contains('music-tab-reorder-hint')
+        return false
+      }) || null
+    }
+    querySelectorAll(selector){
+      if(selector === '.main-tab-wrap') return this.children.filter((child)=>child.classList.contains('main-tab-wrap'))
+      if(selector === '.main-tab-wrap > .main-tab'){
+        return this.children
+          .filter((child)=>child.classList.contains('main-tab-wrap'))
+          .flatMap((wrap)=>wrap.children.filter((child)=>child.classList.contains('main-tab')))
+      }
+      return []
+    }
+    remove(){ if(this.parentNode) this.parentNode.children = this.parentNode.children.filter((child)=>child!==this) }
   }
   const sections = new FakeElement('sections')
+  sections.querySelector = (selector)=>selector === '.tab-row'
+    ? sections.children.find((child)=>child.classList.contains('tab-row')) || null
+    : null
   let renderCount = 0
+  let tabActivationCount = 0
   const tabContext = vm.createContext({
     document: {createElement:(tagName)=>new FakeElement(tagName)},
     sections,
     isMusicPage:(pageId)=>pageId==='music',
     isJournalPage:()=>false,
+    MUSIC_PAGE_ID:'music',
     normalizePageId:(pageId)=>pageId,
     getPageTabs:()=>[{id:'default',title:'Songs'}],
     getActiveTabId:()=> 'default',
     getPageTitle:()=> 'Music',
-    attachLongPress:()=>({consume:()=>false}),
+    attachLongPress:(button, onLongPress)=>{
+      button.triggerLongPress = onLongPress
+      return {
+        consume:()=>{
+          if(!button.longPressTriggered) return false
+          button.longPressTriggered = false
+          return true
+        }
+      }
+    },
     musicTabReorderMode:false,
     titleFilterOverlayPageId:null,
     musicQueueMode:false,
@@ -131,27 +180,36 @@ test('Music tab title-filter info controls appear only in reorder mode', () => {
     clearMusicQueue:()=>{},
     openCreateForm:()=>{},
     addTabToPage:()=>{},
-    setActiveTab:()=>{},
-    moveTabInPage:()=>{}
+    setActiveTab:()=>{tabActivationCount += 1},
+    moveTabInPage:()=>{tabActivationCount += 1}
   })
   vm.runInContext(titleFilterToggleFunction[0], tabContext)
+  vm.runInContext(setMusicTabReorderModeFunction[0], tabContext)
   vm.runInContext(renderTabBarFunction[0].replace(/\n\nfunction render\(\)$/, ''), tabContext)
 
   tabContext.renderTabBar('music')
   const normalTabWrap = sections.children[0].children[0]
   assert.equal(normalTabWrap.children.length, 1)
 
-  sections.children = []
-  tabContext.musicTabReorderMode = true
-  tabContext.renderTabBar('music')
-  const reorderTabWrap = sections.children[0].children[0]
-  const infoButton = reorderTabWrap.children[1]
+  const row = sections.children[0]
+  const originalTabButton = normalTabWrap.children[0]
+  originalTabButton.longPressTriggered = true
+  originalTabButton.triggerLongPress()
+  const infoButton = normalTabWrap.children[1]
+  assert.equal(normalTabWrap.children[0], originalTabButton)
+  assert.equal(row.classList.contains('music-tab-reorder-mode'), true)
   assert.equal(infoButton.textContent, 'i')
   assert.equal(infoButton.title, 'Manage hidden title phrases')
+  originalTabButton.listeners.click()
+  assert.equal(tabActivationCount, 0)
 
   infoButton.listeners.click({stopPropagation:()=>{}})
   assert.equal(tabContext.titleFilterOverlayPageId, 'music')
   assert.equal(renderCount, 1)
+
+  tabContext.setMusicTabReorderMode(false)
+  assert.deepEqual(normalTabWrap.children, [originalTabButton])
+  assert.equal(row.classList.contains('music-tab-reorder-mode'), false)
 })
 
 const ensureMusicYouTubePlayerFunction = appSource.match(/async function ensureMusicYouTubePlayer\(videoId\)\{[\s\S]*?\n\}/)
