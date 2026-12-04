@@ -28,6 +28,8 @@ const TAB_THUMBNAILS_HIDDEN_KEY = 'ytTabThumbnailsHidden_v1'
 const GYM_CHANNELS_KEY = 'ytGymChannels_v1'
 const GYM_OLD_HIDDEN_KEY = 'ytGymOldHidden_v1'
 const JOURNAL_DATA_KEY = 'ytJournalData_v1'
+const QUICK_JOURNAL_PAGES_KEY = 'ytQuickJournalPages_v1'
+const QUICK_JOURNAL_ACTIVE_PAGE_KEY = 'ytQuickJournalActivePage_v1'
 const JOURNAL_CASH_REVERSED_KEY = 'ytJournalCashReversed_v1'
 const CARBS_DATA_KEY = 'ytCarbsData_v1'
 const AUDIO_ITEMS_KEY = 'ytAudioItems_v1'
@@ -103,6 +105,7 @@ const deletePageItemsBtn = document.getElementById('delete-page-items-btn')
 const addLinkBtn = document.getElementById('add-link-btn')
 const savedPagesBtn = document.getElementById('saved-pages-btn')
 const savedLinksEl = document.getElementById('saved-links')
+const journalSidebarEl = document.getElementById('journal-sidebar')
 const topbarRolesEl = document.getElementById('topbar-roles')
 const topbarLinksEl = document.getElementById('topbar-links')
 const themeSwitcherEl = document.getElementById('theme-switcher')
@@ -727,6 +730,203 @@ function loadJournalData(){
 }
 let journalData = loadJournalData()
 function saveJournalData(){ localStorage.setItem(JOURNAL_DATA_KEY, JSON.stringify(journalData)) }
+function createQuickJournalPage(title){
+  const firstTab = {id:uid(), title:'Notes', notes:[]}
+  return {id:uid(), title, tabs:[firstTab], activeTabId:firstTab.id}
+}
+function normalizeQuickJournalPages(value){
+  if(!Array.isArray(value)) return []
+  return value
+    .filter((page)=>page && typeof page.title==='string' && page.title.trim())
+    .map((page)=>{
+      const tabs = Array.isArray(page.tabs)
+        ? page.tabs.filter((tab)=>tab && typeof tab.title==='string' && tab.title.trim()).map((tab)=>({
+            id:typeof tab.id==='string' && tab.id ? tab.id : uid(),
+            title:tab.title.trim(),
+            notes:Array.isArray(tab.notes)
+              ? tab.notes.filter((note)=>note && typeof note.text==='string').map((note)=>({
+                  id:typeof note.id==='string' && note.id ? note.id : uid(),
+                  text:note.text
+                }))
+              : []
+          }))
+        : []
+      const cleanTabs = tabs.length ? tabs : [{id:uid(), title:'Notes', notes:[]}]
+      const activeTabId = cleanTabs.some((tab)=>tab.id===page.activeTabId) ? page.activeTabId : cleanTabs[0].id
+      return {
+        id:typeof page.id==='string' && page.id ? page.id : uid(),
+        title:page.title.trim(),
+        tabs:cleanTabs,
+        activeTabId
+      }
+    })
+}
+function loadQuickJournalPages(){
+  try{
+    return normalizeQuickJournalPages(JSON.parse(localStorage.getItem(QUICK_JOURNAL_PAGES_KEY) || '[]'))
+  }catch(error){
+    console.error('Failed to load saved journal pages', error)
+    return []
+  }
+}
+let quickJournalPages = loadQuickJournalPages()
+let activeQuickJournalPageId = (() => {
+  try{
+    const storedId = localStorage.getItem(QUICK_JOURNAL_ACTIVE_PAGE_KEY) || ''
+    return quickJournalPages.some((page)=>page.id===storedId) ? storedId : ''
+  }catch(error){
+    console.error('Failed to load the active journal page', error)
+    return ''
+  }
+})()
+function saveQuickJournalPages(){
+  localStorage.setItem(QUICK_JOURNAL_PAGES_KEY, JSON.stringify(quickJournalPages))
+  localStorage.setItem(QUICK_JOURNAL_ACTIVE_PAGE_KEY, activeQuickJournalPageId)
+}
+function getActiveQuickJournalPage(){
+  return quickJournalPages.find((page)=>page.id===activeQuickJournalPageId) || null
+}
+function selectQuickJournalPage(pageId){
+  activeQuickJournalPageId = pageId || ''
+  saveQuickJournalPages()
+  if(!isJournalPage(currentPageId)){
+    setCurrentPage(JOURNAL_PAGE_ID)
+  }else{
+    render()
+  }
+}
+function createQuickJournalPageFromTitle(title){
+  const page = createQuickJournalPage(title)
+  quickJournalPages.push(page)
+  activeQuickJournalPageId = page.id
+  saveQuickJournalPages()
+  if(!isJournalPage(currentPageId)) setCurrentPage(JOURNAL_PAGE_ID)
+  else render()
+}
+function addQuickJournalTab(page, title){
+  const tab = {id:uid(), title, notes:[]}
+  page.tabs.push(tab)
+  page.activeTabId = tab.id
+  saveQuickJournalPages()
+  render()
+}
+function addQuickJournalNote(page, tab){
+  const note = {id:uid(), text:''}
+  tab.notes.push(note)
+  saveQuickJournalPages()
+  render()
+  requestAnimationFrame(()=>{
+    const input = sections.querySelector(`[data-journal-note-id="${note.id}"]`)
+    if(input) input.focus()
+  })
+}
+function renderQuickJournalPage(page){
+  const tab = page.tabs.find((item)=>item.id===page.activeTabId) || page.tabs[0]
+  page.activeTabId = tab.id
+  const view = document.createElement('section')
+  view.className = 'quick-journal-view'
+  const heading = document.createElement('h1')
+  heading.className = 'quick-journal-title'
+  heading.textContent = page.title
+  const addNoteButton = document.createElement('button')
+  addNoteButton.type = 'button'
+  addNoteButton.className = 'quick-journal-add-note'
+  addNoteButton.textContent = '+'
+  addNoteButton.title = 'Add a note'
+  addNoteButton.setAttribute('aria-label', 'Add a note')
+  addNoteButton.addEventListener('click', ()=>addQuickJournalNote(page, tab))
+  view.append(heading, addNoteButton)
+  const notes = document.createElement('div')
+  notes.className = 'quick-journal-notes'
+  if(!tab.notes.length){
+    const empty = document.createElement('p')
+    empty.className = 'quick-journal-empty'
+    empty.textContent = 'Add a quick note with +'
+    notes.appendChild(empty)
+  }
+  tab.notes.forEach((note, index)=>{
+    const input = document.createElement('input')
+    input.type = 'text'
+    input.className = 'quick-journal-note'
+    input.value = note.text
+    input.placeholder = 'Write a note...'
+    input.maxLength = 500
+    input.dataset.journalNoteId = note.id
+    input.setAttribute('aria-label', `Note ${index + 1}`)
+    input.addEventListener('input', ()=>{
+      note.text = input.value
+      saveQuickJournalPages()
+    })
+    input.addEventListener('keydown', (event)=>{
+      if(event.key==='Enter'){
+        event.preventDefault()
+        addQuickJournalNote(page, tab)
+      }
+    })
+    notes.appendChild(input)
+  })
+  view.appendChild(notes)
+  sections.appendChild(view)
+}
+function renderJournalSidebar(){
+  if(!journalSidebarEl) return
+  journalSidebarEl.innerHTML = ''
+  const heading = document.createElement('h2')
+  heading.className = 'journal-sidebar-title'
+  heading.textContent = 'Journal pages'
+  journalSidebarEl.appendChild(heading)
+  const pageList = document.createElement('div')
+  pageList.className = 'journal-sidebar-pages'
+  const defaultPage = document.createElement('button')
+  defaultPage.type = 'button'
+  defaultPage.className = `journal-sidebar-page${activeQuickJournalPageId ? '' : ' selected'}`
+  defaultPage.textContent = 'Journal'
+  defaultPage.addEventListener('click', ()=>selectQuickJournalPage(''))
+  pageList.appendChild(defaultPage)
+  quickJournalPages.forEach((page)=>{
+    const row = document.createElement('div')
+    row.className = 'journal-sidebar-row'
+    const selectButton = document.createElement('button')
+    selectButton.type = 'button'
+    selectButton.className = `journal-sidebar-page${page.id===activeQuickJournalPageId ? ' selected' : ''}`
+    selectButton.textContent = page.title
+    selectButton.title = 'Click to open. Right-click to rename.'
+    selectButton.addEventListener('click', ()=>selectQuickJournalPage(page.id))
+    selectButton.addEventListener('contextmenu', (event)=>{
+      event.preventDefault()
+      const nextTitle = prompt('Rename journal page', page.title)
+      if(!nextTitle || !nextTitle.trim()) return
+      page.title = nextTitle.trim()
+      saveQuickJournalPages()
+      render()
+    })
+    const deleteButton = document.createElement('button')
+    deleteButton.type = 'button'
+    deleteButton.className = 'journal-sidebar-delete'
+    deleteButton.textContent = '×'
+    deleteButton.title = `Delete ${page.title}`
+    deleteButton.setAttribute('aria-label', `Delete ${page.title}`)
+    deleteButton.addEventListener('click', ()=>{
+      if(!confirm(`Delete the "${page.title}" journal page and its notes?`)) return
+      quickJournalPages = quickJournalPages.filter((item)=>item.id!==page.id)
+      if(activeQuickJournalPageId===page.id) activeQuickJournalPageId = ''
+      saveQuickJournalPages()
+      render()
+    })
+    row.append(selectButton, deleteButton)
+    pageList.appendChild(row)
+  })
+  const addPageButton = document.createElement('button')
+  addPageButton.type = 'button'
+  addPageButton.className = 'journal-sidebar-add'
+  addPageButton.textContent = '+ New page'
+  addPageButton.addEventListener('click', ()=>{
+    openCreateForm('New journal page', [
+      {label:'Page title', placeholder:'Page title', required:true}
+    ], 'Create page', createQuickJournalPageFromTitle)
+  })
+  journalSidebarEl.append(pageList, addPageButton)
+}
 function createCarbsData(){
   return {items: [], entries: [], templates: [], target: CARBS_DEFAULT_TARGET}
 }
@@ -7614,8 +7814,9 @@ function setMusicTabReorderMode(enabled){
 
 function renderTabBar(pageId){
   const pid = normalizePageId(pageId)
-  const tabs = getPageTabs(pid)
-  const activeTabId = getActiveTabId(pid)
+  const quickJournalPage = isJournalPage(pid) ? getActiveQuickJournalPage() : null
+  const tabs = quickJournalPage ? quickJournalPage.tabs : getPageTabs(pid)
+  const activeTabId = quickJournalPage ? quickJournalPage.activeTabId : getActiveTabId(pid)
   const row = document.createElement('div')
   const musicReordering = isMusicPage(pid) && musicTabReorderMode
   row.className = `tab-row${isJournalPage(pid) ? ' journal-tab-row' : ''}${musicReordering ? ' music-tab-reorder-mode' : ''}`
@@ -7628,12 +7829,18 @@ function renderTabBar(pageId){
     const button = document.createElement('button')
     button.type = 'button'
     button.className = `main-tab${activeTabId===tab.id ? ' selected' : ''}`
-    const tabLabel = (pid!=='home' && tab.id==='default') ? getPageTitle(pid) : tab.title
+    const tabLabel = quickJournalPage ? tab.title : (pid!=='home' && tab.id==='default') ? getPageTitle(pid) : tab.title
     button.textContent = tabLabel
     button.title = tabLabel
     if(isMusicPage(pid)) button.setAttribute('data-music-tab-label', tabLabel)
     const holdPress = attachLongPress(button, ()=>{
-      if(isMusicPage(pid)){
+      if(quickJournalPage){
+        const nextTitle = prompt('Rename journal tab', tab.title)
+        if(!nextTitle || !nextTitle.trim()) return
+        tab.title = nextTitle.trim()
+        saveQuickJournalPages()
+        render()
+      }else if(isMusicPage(pid)){
         setMusicTabReorderMode(!musicTabReorderMode)
       }else{
         openTabHoldDialog(pid, tab.id)
@@ -7641,6 +7848,12 @@ function renderTabBar(pageId){
     })
     button.addEventListener('click', ()=>{
       if(holdPress.consume()) return
+      if(quickJournalPage){
+        quickJournalPage.activeTabId = tab.id
+        saveQuickJournalPages()
+        render()
+        return
+      }
       if(isMusicPage(pid) && musicTabReorderMode){
         moveTabInPage(pid, tab.id, -1)
         return
@@ -7680,7 +7893,7 @@ function renderTabBar(pageId){
     row.appendChild(wrap)
   })
 
-  if(isJournalPage(pid)){
+  if(isJournalPage(pid) && !quickJournalPage){
     sections.appendChild(row)
     return
   }
@@ -7690,12 +7903,20 @@ function renderTabBar(pageId){
   add.className = 'main-tab add-tab'
   add.title = 'Add tab'
   add.textContent = '+'
-  add.addEventListener('click', ()=>{
-    openCreateForm('Add tab', [
-      {label:'Tab title', placeholder:'Tab title', required:true}
-    ], 'Add tab', title=>addTabToPage(pid, title))
-  })
+  add.addEventListener('click', ()=>openCreateForm(
+    'Add tab',
+    [{label:'Tab title', placeholder:'Tab title', required:true}],
+    'Add tab',
+    quickJournalPage
+      ? title=>addQuickJournalTab(quickJournalPage, title)
+      : title=>addTabToPage(pid, title)
+  ))
   row.appendChild(add)
+
+  if(isJournalPage(pid)){
+    sections.appendChild(row)
+    return
+  }
 
   if(isMusicPage(pid)){
     const favoriteModeEnabled = isMusicFavoriteModeEnabled(pid, activeTabId)
@@ -7858,7 +8079,11 @@ function renderTabBar(pageId){
   sections.appendChild(overlay)
 }
 
-function render(){ sections.innerHTML=''
+function render(){
+  sections.innerHTML=''
+  const journalMode = isJournalPage(currentPageId) && !createMode
+  document.body.classList.toggle('journal-mode', journalMode)
+  renderJournalSidebar()
   if(createMode){
     renderCreateWorkspace()
     return
@@ -7866,7 +8091,9 @@ function render(){ sections.innerHTML=''
   if(currentPageId !== 'home' && (!isProtectedPage(currentPageId) || isJournalPage(currentPageId) || isMusicPage(currentPageId))) renderTabBar(currentPageId)
   const activeTabId = getActiveTabId(currentPageId)
   if(isJournalPage(currentPageId)){
-    renderJournal(activeTabId)
+    const quickJournalPage = getActiveQuickJournalPage()
+    if(quickJournalPage) renderQuickJournalPage(quickJournalPage)
+    else renderJournal(activeTabId)
     return
   }
   if(isAudioPage(currentPageId)){

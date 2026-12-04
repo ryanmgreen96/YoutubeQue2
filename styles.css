@@ -62,6 +62,24 @@ main{display:grid;grid-template-columns:10% 75% 15%;height:100vh;overflow:hidden
 .left-bar-footer{position:sticky;bottom:0;z-index:2;margin-top:auto;display:flex;justify-content:flex-start;align-items:center;padding-top:4px;background:linear-gradient(180deg, rgba(0,0,0,0), color-mix(in srgb, var(--bg) 92%, transparent) 30%)}
 .right-bar{display:flex;flex-direction:column;justify-content:space-between}
 .right-bar-footer{margin-top:auto;display:flex;justify-content:flex-end;align-items:center;gap:8px;padding:12px 12px 12px 0}
+.journal-sidebar{display:none}
+body.journal-mode .saved-links,body.journal-mode .shelf-add-btn{display:none}
+body.journal-mode .journal-sidebar{display:flex;flex:1;min-height:0;flex-direction:column;gap:10px;padding:14px 10px 12px;overflow:auto}
+.journal-sidebar-title{margin:0;color:#ffe3a5;font-size:12px;font-weight:600}
+.journal-sidebar-pages{display:flex;flex-direction:column;gap:4px}
+.journal-sidebar-row{display:flex;align-items:center;gap:3px;min-width:0}
+.journal-sidebar-page{flex:1;min-width:0;overflow:hidden;padding:7px 6px;border:0;border-radius:5px;text-align:left;text-overflow:ellipsis;white-space:nowrap;color:var(--text-soft);font-size:12px;background:transparent}
+.journal-sidebar-page:hover,.journal-sidebar-page.selected{color:#fff1d6;background:rgba(255,255,255,.08)}
+.journal-sidebar-delete{flex:0 0 22px;width:22px;height:22px;padding:0;border:0;color:#e5a79d;font-size:16px}
+.journal-sidebar-add{align-self:flex-start;padding:5px 8px;border-color:color-mix(in srgb, var(--accent) 35%, transparent);color:#ffe3a5;font-size:11px}
+.quick-journal-view{position:relative;display:flex;flex:1;flex-direction:column;gap:12px;width:100%;max-width:900px;margin:0 auto;padding:10px 12px 24px}
+.quick-journal-title{margin:0;padding:0 42px 4px 0;font-size:20px;font-weight:600}
+.quick-journal-add-note{position:absolute;top:7px;right:12px;width:30px;height:30px;padding:0;border-color:color-mix(in srgb, var(--accent) 38%, transparent);border-radius:50%;color:#ffe3a5;font-size:20px;line-height:1}
+.quick-journal-notes{display:flex;flex-direction:column;align-items:flex-start;gap:7px;width:100%}
+.quick-journal-note{width:min(100%,520px);min-height:32px;padding:5px 7px;border:0;border-bottom:1px solid rgba(255,255,255,.14);border-radius:0;outline:none;background:transparent;color:var(--text);font:14px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+.quick-journal-note:focus{border-bottom-color:color-mix(in srgb, var(--accent) 68%, transparent);background:rgba(255,255,255,.025)}
+.quick-journal-note::placeholder{color:color-mix(in srgb, var(--text-soft) 64%, transparent)}
+.quick-journal-empty{margin:0;color:var(--text-soft);font-size:12px}
 .left-note-btn{width:28px;height:28px;padding:0;border-radius:999px;font-size:15px;line-height:1;display:flex;align-items:center;justify-content:center;color:#f2f2f2;border:1px solid rgba(255,255,255,0.14);background:rgba(255,255,255,0.06)}
 .left-note-btn:hover{background:rgba(255,255,255,0.12)}
 .note-toggle-btn{position:absolute;top:50%;right:-11px;z-index:5;width:22px;height:36px;padding:0;transform:translateY(-50%);border-radius:0 8px 8px 0;font-size:19px;color:#ffe7c2;border-color:color-mix(in srgb, var(--accent) 42%, rgba(255,255,255,0.18));background:color-mix(in srgb, var(--bg) 88%, var(--accent))}
