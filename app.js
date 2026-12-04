@@ -114,6 +114,7 @@ const holdDialogEl = document.getElementById('hold-action-dialog')
 const holdDialogBackdropEl = holdDialogEl ? holdDialogEl.querySelector('.hold-dialog-backdrop') : null
 const holdDialogTitleEl = document.getElementById('hold-dialog-title')
 const noteToggleBtn = document.getElementById('note-toggle-btn')
+const journalToggleBtn = document.getElementById('journal-toggle-btn')
 const shelfAddBtn = document.getElementById('shelf-add-btn')
 const notePanelEl = document.getElementById('note-panel')
 const noteCloseBtn = document.getElementById('note-close-btn')
@@ -8603,6 +8604,12 @@ if(noteToggleBtn){
     } else {
       openNotebook()
     }
+  })
+}
+if(journalToggleBtn){
+  journalToggleBtn.addEventListener('click', ()=>{
+    if(notePanelEl && !notePanelEl.classList.contains('hidden')) closeNotebook()
+    setCurrentPage(JOURNAL_PAGE_ID)
   })
 }
 document.addEventListener('click', (event)=>{
