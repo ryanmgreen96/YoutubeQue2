@@ -24,7 +24,7 @@ test('new quick journal pages start with one empty Notes tab', () => {
   assert.deepEqual(Array.from(page.tabs[0].notes), [])
 })
 
-test('quick journal pages normalize tabs and preserve blank note inputs', () => {
+test('quick journal pages normalize note text and collapse state', () => {
   const [page] = context.normalizeQuickJournalPages([{
     id: 'page-1',
     title: '  Ideas  ',
@@ -32,12 +32,17 @@ test('quick journal pages normalize tabs and preserve blank note inputs', () => 
     tabs: [{
       id: 'tab-1',
       title: '  Inbox  ',
-      notes: [{id: 'note-1', text: ''}, {id: 'note-2', text: 'Keep this'}]
+      notes: [
+        {id: 'note-1', text: ''},
+        {id: 'note-2', text: 'Keep this'.repeat(100), collapsed: true},
+        {id: 'note-3', text: 'Expanded note', collapsed: 'yes'}
+      ]
     }]
   }, {id: 'empty-title', title: '  '}])
 
   assert.equal(page.title, 'Ideas')
   assert.equal(page.activeTabId, 'tab-1')
   assert.equal(page.tabs[0].title, 'Inbox')
-  assert.deepEqual(Array.from(page.tabs[0].notes, note=>note.text), ['', 'Keep this'])
+  assert.deepEqual(Array.from(page.tabs[0].notes, note=>note.text), ['', 'Keep this'.repeat(100), 'Expanded note'])
+  assert.deepEqual(Array.from(page.tabs[0].notes, note=>note.collapsed), [false, true, false])
 })

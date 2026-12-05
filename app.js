@@ -747,7 +747,8 @@ function normalizeQuickJournalPages(value){
             notes:Array.isArray(tab.notes)
               ? tab.notes.filter((note)=>note && typeof note.text==='string').map((note)=>({
                   id:typeof note.id==='string' && note.id ? note.id : uid(),
-                  text:note.text
+                  text:note.text,
+                  collapsed:note.collapsed === true
                 }))
               : []
           }))
@@ -821,6 +822,17 @@ function addQuickJournalNote(page, tab){
     if(input) input.focus()
   })
 }
+function setQuickJournalNoteCollapsed(page, tab, note, collapsed){
+  note.collapsed = collapsed
+  saveQuickJournalPages()
+  render()
+  if(!collapsed){
+    requestAnimationFrame(()=>{
+      const input = sections.querySelector(`[data-journal-note-id="${note.id}"]`)
+      if(input) input.focus()
+    })
+  }
+}
 function renderQuickJournalPage(page){
   const tab = page.tabs.find((item)=>item.id===page.activeTabId) || page.tabs[0]
   page.activeTabId = tab.id
@@ -846,25 +858,43 @@ function renderQuickJournalPage(page){
     notes.appendChild(empty)
   }
   tab.notes.forEach((note, index)=>{
-    const input = document.createElement('input')
-    input.type = 'text'
-    input.className = 'quick-journal-note'
-    input.value = note.text
-    input.placeholder = 'Write a note...'
-    input.maxLength = 500
-    input.dataset.journalNoteId = note.id
-    input.setAttribute('aria-label', `Note ${index + 1}`)
-    input.addEventListener('input', ()=>{
-      note.text = input.value
-      saveQuickJournalPages()
-    })
-    input.addEventListener('keydown', (event)=>{
-      if(event.key==='Enter'){
-        event.preventDefault()
-        addQuickJournalNote(page, tab)
-      }
-    })
-    notes.appendChild(input)
+    const entry = document.createElement('div')
+    entry.className = 'quick-journal-note-entry'
+    if(note.collapsed){
+      const preview = document.createElement('div')
+      preview.className = 'quick-journal-note-preview'
+      preview.textContent = note.text.split(/\r?\n/, 1)[0]
+      preview.setAttribute('aria-label', `Note ${index + 1}: ${preview.text}`)
+      entry.appendChild(preview)
+    }else{
+      const input = document.createElement('textarea')
+      input.className = 'quick-journal-note'
+      input.value = note.text
+      input.placeholder = 'Write a note...'
+      input.rows = 1
+      input.dataset.journalNoteId = note.id
+      input.setAttribute('aria-label', `Note ${index + 1}`)
+      input.addEventListener('input', ()=>{
+        note.text = input.value
+        input.style.height = 'auto'
+        input.style.height = `${input.scrollHeight}px`
+        saveQuickJournalPages()
+      })
+      entry.appendChild(input)
+    }
+    const collapseButton = document.createElement('button')
+    collapseButton.type = 'button'
+    collapseButton.className = 'quick-journal-note-toggle'
+    collapseButton.textContent = note.collapsed ? 'Expand' : 'Collapse'
+    collapseButton.setAttribute('aria-label', `${note.collapsed ? 'Expand' : 'Collapse'} note ${index + 1}`)
+    collapseButton.addEventListener('click', ()=>setQuickJournalNoteCollapsed(page, tab, note, !note.collapsed))
+    entry.appendChild(collapseButton)
+    notes.appendChild(entry)
+    if(!note.collapsed){
+      const input = entry.querySelector('.quick-journal-note')
+      input.style.height = 'auto'
+      input.style.height = `${input.scrollHeight}px`
+    }
   })
   view.appendChild(notes)
   sections.appendChild(view)
