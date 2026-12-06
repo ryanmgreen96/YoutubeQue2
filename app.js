@@ -8647,6 +8647,10 @@ if(noteToggleBtn){
 if(journalToggleBtn){
   journalToggleBtn.addEventListener('click', ()=>{
     if(notePanelEl && !notePanelEl.classList.contains('hidden')) closeNotebook()
+    if(!getActiveQuickJournalPage()){
+      activeTabs[JOURNAL_PAGE_ID] = JOURNAL_TABS[0].id
+      saveActiveTabs()
+    }
     setCurrentPage(JOURNAL_PAGE_ID)
   })
 }
