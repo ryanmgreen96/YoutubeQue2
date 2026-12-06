@@ -38,6 +38,8 @@ const GYM_PAGE_ID = 'gym'
 const GYM_PAGE_TITLE = 'Gym'
 const JOURNAL_PAGE_ID = 'journal'
 const JOURNAL_PAGE_TITLE = 'Journal'
+const FINANCES_PAGE_ID = 'finances'
+const FINANCES_PAGE_TITLE = 'Finances'
 const CARBS_PAGE_ID = 'carbs'
 const CARBS_PAGE_TITLE = 'Carbs'
 const MUSIC_PAGE_ID = 'music'
@@ -52,7 +54,7 @@ const FEATURE_SHORTCUTS_KEY = 'ytFeatureShortcuts_v1'
 const FEATURE_SHORTCUTS = [
   {id:'library', title:LIBRARY_PAGE_TITLE, glyph:'📚', pageId:LIBRARY_PAGE_ID},
   {id:'gym', title:GYM_PAGE_TITLE, glyph:'🏋️', pageId:GYM_PAGE_ID},
-  {id:'finances', title:'Finances', glyph:'$', pageId:JOURNAL_PAGE_ID},
+  {id:'finances', title:FINANCES_PAGE_TITLE, glyph:'$', pageId:FINANCES_PAGE_ID},
   {id:'carbs', title:CARBS_PAGE_TITLE, glyph:'🍞', pageId:CARBS_PAGE_ID},
   {id:'music', title:MUSIC_PAGE_TITLE, glyph:'♫', pageId:MUSIC_PAGE_ID},
   {id:'audio', title:AUDIO_PAGE_TITLE, glyph:'✚', pageId:AUDIO_PAGE_ID},
@@ -450,6 +452,9 @@ function isGymPage(pageId){
 function isJournalPage(pageId){
   return normalizePageId(pageId) === JOURNAL_PAGE_ID
 }
+function isFinancesPage(pageId){
+  return normalizePageId(pageId) === FINANCES_PAGE_ID
+}
 function isCarbsPage(pageId){
   return normalizePageId(pageId) === CARBS_PAGE_ID
 }
@@ -461,7 +466,7 @@ function isAudioPage(pageId){
 }
 function isProtectedPage(pageId){
   const pid = normalizePageId(pageId)
-  return pid === LIBRARY_PAGE_ID || pid === GYM_PAGE_ID || pid === JOURNAL_PAGE_ID || pid === CARBS_PAGE_ID || pid === MUSIC_PAGE_ID || pid === AUDIO_PAGE_ID
+  return pid === LIBRARY_PAGE_ID || pid === GYM_PAGE_ID || pid === JOURNAL_PAGE_ID || pid === FINANCES_PAGE_ID || pid === CARBS_PAGE_ID || pid === MUSIC_PAGE_ID || pid === AUDIO_PAGE_ID
 }
 function ensureLibraryPageExists(){
   const existing = pages.find((page)=>page && page.id===LIBRARY_PAGE_ID)
@@ -547,6 +552,36 @@ function ensureJournalPageExists(){
   pageTabs[JOURNAL_PAGE_ID] = JOURNAL_TABS.map((tab)=>({...tab}))
   activeTabs[JOURNAL_PAGE_ID] = JOURNAL_TABS[0].id
   pageTitleFilters[JOURNAL_PAGE_ID] = []
+
+  savePages()
+  savePageTabs()
+  saveActiveTabs()
+  savePageTitleFilters()
+}
+function ensureFinancesPageExists(){
+  const existing = pages.find((page)=>page && page.id===FINANCES_PAGE_ID)
+  if(existing){
+    if(existing.title !== FINANCES_PAGE_TITLE){
+      existing.title = FINANCES_PAGE_TITLE
+      savePages()
+    }
+    if(!Array.isArray(pageTabs[FINANCES_PAGE_ID]) || !pageTabs[FINANCES_PAGE_ID].length){
+      pageTabs[FINANCES_PAGE_ID] = [getDefaultTab()]
+      activeTabs[FINANCES_PAGE_ID] = 'default'
+      savePageTabs()
+      saveActiveTabs()
+    }
+    return
+  }
+
+  pages.unshift({
+    id: FINANCES_PAGE_ID,
+    title: FINANCES_PAGE_TITLE,
+    created: new Date().toISOString()
+  })
+  pageTabs[FINANCES_PAGE_ID] = [getDefaultTab()]
+  activeTabs[FINANCES_PAGE_ID] = 'default'
+  pageTitleFilters[FINANCES_PAGE_ID] = []
 
   savePages()
   savePageTabs()
@@ -3066,11 +3101,7 @@ function markLastViewedItem(itemId){
 function createFeatureShortcutButton(shortcut){
   const button = document.createElement('button')
   button.type = 'button'
-  const isSelected = shortcut.id==='pdf'
-    ? pdfModeOpen
-    : shortcut.id==='finances'
-      ? normalizePageId(currentPageId)===shortcut.pageId && getActiveTabId(JOURNAL_PAGE_ID)==='finances' && !getActiveQuickJournalPage()
-      : normalizePageId(currentPageId)===shortcut.pageId
+  const isSelected = shortcut.id==='pdf' ? pdfModeOpen : normalizePageId(currentPageId)===shortcut.pageId
   button.className = `theme-cycle-btn ${shortcut.id}-btn${isSelected ? ' selected' : ''}`
   button.title = `Open ${shortcut.title} page. Hold to change its icon or position.`
   button.setAttribute('aria-label', shortcut.title)
@@ -3101,12 +3132,6 @@ function createFeatureShortcutButton(shortcut){
     if(shortcut.id==='pdf'){
       togglePdfMode()
       return
-    }
-    if(shortcut.id==='finances'){
-      activeQuickJournalPageId = ''
-      saveQuickJournalPages()
-      activeTabs[JOURNAL_PAGE_ID] = 'finances'
-      saveActiveTabs()
     }
     setCurrentPage(shortcut.pageId)
   })
@@ -8131,6 +8156,10 @@ function render(){
     else renderJournal(activeTabId)
     return
   }
+  if(isFinancesPage(currentPageId)){
+    renderJournal('finances')
+    return
+  }
   if(isAudioPage(currentPageId)){
     renderAudioPage()
     return
@@ -8643,10 +8672,6 @@ if(noteToggleBtn){
 if(journalToggleBtn){
   journalToggleBtn.addEventListener('click', ()=>{
     if(notePanelEl && !notePanelEl.classList.contains('hidden')) closeNotebook()
-    activeQuickJournalPageId = ''
-    saveQuickJournalPages()
-    activeTabs[JOURNAL_PAGE_ID] = JOURNAL_TABS[0].id
-    saveActiveTabs()
     setCurrentPage(JOURNAL_PAGE_ID)
   })
 }
@@ -8785,6 +8810,7 @@ window.addEventListener('load', ()=>{
   ensureLibraryPageExists()
   ensureGymPageExists()
   ensureJournalPageExists()
+  ensureFinancesPageExists()
   ensureCarbsPageExists()
   ensureMusicPageExists()
   ensureAudioPageExists()
