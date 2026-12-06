@@ -53,7 +53,7 @@ const FEATURE_SHORTCUTS_KEY = 'ytFeatureShortcuts_v1'
 const FEATURE_SHORTCUTS = [
   {id:'library', title:LIBRARY_PAGE_TITLE, glyph:'📚', pageId:LIBRARY_PAGE_ID},
   {id:'gym', title:GYM_PAGE_TITLE, glyph:'🏋️', pageId:GYM_PAGE_ID},
-  {id:'journal', title:JOURNAL_PAGE_TITLE, glyph:'📓', pageId:JOURNAL_PAGE_ID},
+  {id:'finances', title:'Finances', glyph:'$', pageId:JOURNAL_PAGE_ID},
   {id:'carbs', title:CARBS_PAGE_TITLE, glyph:'🍞', pageId:CARBS_PAGE_ID},
   {id:'music', title:MUSIC_PAGE_TITLE, glyph:'♫', pageId:MUSIC_PAGE_ID},
   {id:'audio', title:AUDIO_PAGE_TITLE, glyph:'✚', pageId:AUDIO_PAGE_ID},
@@ -833,6 +833,10 @@ function setQuickJournalNoteCollapsed(page, tab, note, collapsed){
     })
   }
 }
+function resizeQuickJournalNote(input){
+  input.style.height = 'auto'
+  input.style.height = `${input.scrollHeight}px`
+}
 function renderQuickJournalPage(page){
   const tab = page.tabs.find((item)=>item.id===page.activeTabId) || page.tabs[0]
   page.activeTabId = tab.id
@@ -845,10 +849,10 @@ function renderQuickJournalPage(page){
   addNoteButton.type = 'button'
   addNoteButton.className = 'quick-journal-add-note'
   addNoteButton.textContent = '+'
-  addNoteButton.title = 'Add a note'
-  addNoteButton.setAttribute('aria-label', 'Add a note')
+  addNoteButton.title = 'Add a note to this tab'
+  addNoteButton.setAttribute('aria-label', 'Add a note to this tab')
   addNoteButton.addEventListener('click', ()=>addQuickJournalNote(page, tab))
-  view.append(heading, addNoteButton)
+  view.appendChild(heading)
   const notes = document.createElement('div')
   notes.className = 'quick-journal-notes'
   if(!tab.notes.length){
@@ -876,8 +880,7 @@ function renderQuickJournalPage(page){
       input.setAttribute('aria-label', `Note ${index + 1}`)
       input.addEventListener('input', ()=>{
         note.text = input.value
-        input.style.height = 'auto'
-        input.style.height = `${input.scrollHeight}px`
+        resizeQuickJournalNote(input)
         saveQuickJournalPages()
       })
       entry.appendChild(input)
@@ -885,35 +888,29 @@ function renderQuickJournalPage(page){
     const collapseButton = document.createElement('button')
     collapseButton.type = 'button'
     collapseButton.className = 'quick-journal-note-toggle'
-    collapseButton.textContent = note.collapsed ? 'Expand' : 'Collapse'
+    collapseButton.textContent = note.collapsed ? '+' : '-'
     collapseButton.setAttribute('aria-label', `${note.collapsed ? 'Expand' : 'Collapse'} note ${index + 1}`)
     collapseButton.addEventListener('click', ()=>setQuickJournalNoteCollapsed(page, tab, note, !note.collapsed))
     entry.appendChild(collapseButton)
     notes.appendChild(entry)
-    if(!note.collapsed){
-      const input = entry.querySelector('.quick-journal-note')
-      input.style.height = 'auto'
-      input.style.height = `${input.scrollHeight}px`
-    }
   })
-  view.appendChild(notes)
+  view.append(notes, addNoteButton)
   sections.appendChild(view)
+  view.querySelectorAll('.quick-journal-note').forEach(resizeQuickJournalNote)
 }
 function renderJournalSidebar(){
   if(!journalSidebarEl) return
   journalSidebarEl.innerHTML = ''
-  const heading = document.createElement('h2')
+  const heading = document.createElement('button')
+  heading.type = 'button'
   heading.className = 'journal-sidebar-title'
   heading.textContent = 'Journal pages'
+  heading.title = 'Open the default journal'
+  heading.setAttribute('aria-label', 'Open the default journal')
+  heading.addEventListener('click', ()=>selectQuickJournalPage(''))
   journalSidebarEl.appendChild(heading)
   const pageList = document.createElement('div')
   pageList.className = 'journal-sidebar-pages'
-  const defaultPage = document.createElement('button')
-  defaultPage.type = 'button'
-  defaultPage.className = `journal-sidebar-page${activeQuickJournalPageId ? '' : ' selected'}`
-  defaultPage.textContent = 'Journal'
-  defaultPage.addEventListener('click', ()=>selectQuickJournalPage(''))
-  pageList.appendChild(defaultPage)
   quickJournalPages.forEach((page)=>{
     const row = document.createElement('div')
     row.className = 'journal-sidebar-row'
@@ -1007,12 +1004,13 @@ function loadFeatureShortcuts(){
     const saved = JSON.parse(localStorage.getItem(FEATURE_SHORTCUTS_KEY) || 'null')
     if(!saved || typeof saved!=='object' || !Array.isArray(saved.order) || !saved.icons || typeof saved.icons!=='object') return defaults
     const byId = new Map(defaults.map((shortcut)=>[shortcut.id, shortcut]))
-    const ordered = saved.order
+    const savedOrder = saved.order.map((id)=>id==='journal' ? 'finances' : id)
+    const ordered = savedOrder
       .filter((id, index, order)=>typeof id==='string' && byId.has(id) && order.indexOf(id)===index)
       .map((id)=>byId.get(id))
     defaults.forEach((shortcut)=>{ if(!ordered.includes(shortcut)) ordered.push(shortcut) })
     return ordered.map((shortcut)=>{
-      const savedIcon = saved.icons[shortcut.id]
+      const savedIcon = saved.icons[shortcut.id] || (shortcut.id==='finances' ? saved.icons.journal : null)
       if(savedIcon && typeof savedIcon==='object'){
         const iconUrl = typeof savedIcon.iconUrl==='string' ? normalizeIconChoice(savedIcon.iconUrl) : ''
         return {
@@ -3065,7 +3063,11 @@ function markLastViewedItem(itemId){
 function createFeatureShortcutButton(shortcut){
   const button = document.createElement('button')
   button.type = 'button'
-  const isSelected = shortcut.id==='pdf' ? pdfModeOpen : normalizePageId(currentPageId)===shortcut.pageId
+  const isSelected = shortcut.id==='pdf'
+    ? pdfModeOpen
+    : shortcut.id==='finances'
+      ? normalizePageId(currentPageId)===shortcut.pageId && getActiveTabId(JOURNAL_PAGE_ID)==='finances' && !getActiveQuickJournalPage()
+      : normalizePageId(currentPageId)===shortcut.pageId
   button.className = `theme-cycle-btn ${shortcut.id}-btn${isSelected ? ' selected' : ''}`
   button.title = `Open ${shortcut.title} page. Hold to change its icon or position.`
   button.setAttribute('aria-label', shortcut.title)
@@ -3096,6 +3098,12 @@ function createFeatureShortcutButton(shortcut){
     if(shortcut.id==='pdf'){
       togglePdfMode()
       return
+    }
+    if(shortcut.id==='finances'){
+      activeQuickJournalPageId = ''
+      saveQuickJournalPages()
+      activeTabs[JOURNAL_PAGE_ID] = 'finances'
+      saveActiveTabs()
     }
     setCurrentPage(shortcut.pageId)
   })
