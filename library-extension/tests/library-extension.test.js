@@ -40,3 +40,60 @@ test('upsertSavedLibraryItem updates duplicates without changing their identity 
   assert.equal(result.items[0].title, 'Updated title')
   assert.equal(result.items[1].id, 'other')
 })
+
+test('saving a YouTube video keeps the page title and channel metadata', async () => {
+  const store = {
+    ytLibraryItems_v1:[{
+      id:'legacy',
+      url:'https://www.youtube.com/watch?v=old123',
+      title:'Older video'
+    }]
+  }
+  const listeners = {
+    onInstalled:{addListener(){}},
+    onStartup:{addListener(){}}
+  }
+  const context = vm.createContext({
+    URL:require('node:url').URL,
+    chrome:{
+      runtime:{...listeners, lastError:null},
+      storage:{
+        onChanged:{addListener(){}},
+        local:{
+          async get(defaults){
+            return {...defaults, ...store}
+          },
+          async set(values){
+            Object.assign(store, values)
+          }
+        }
+      },
+      contextMenus:{onClicked:{addListener(){}}, removeAll(){}, create(){}},
+      tabs:{
+        sendMessage(tabId, message, callback){
+          callback({
+            title:'A useful video title',
+            channelName:'Example Channel',
+            channelUrl:'https://www.youtube.com/@example'
+          })
+        }
+      }
+    }
+  })
+  vm.runInContext(backgroundSource, context)
+  await context.migrateLegacyYouTubeVideos()
+
+  await context.saveCurrentVideo({
+    id:7,
+    url:'https://www.youtube.com/watch?v=video123',
+    title:'A useful video title - YouTube'
+  })
+
+  const saved = store.ytLibraryVideos_v1.find((video)=>video.videoId === 'video123')
+  assert.equal(saved.title, 'A useful video title')
+  assert.equal(saved.channelName, 'Example Channel')
+  assert.equal(saved.channelUrl, 'https://www.youtube.com/@example')
+  assert.equal(store.ytLibraryVideos_v1.some((video)=>video.id === 'legacy'), true)
+  assert.equal(store.ytLibraryItems_v1.length, 0)
+  assert.equal(store.ytVideoChannels_v1[0].name, 'Example Channel')
+})

@@ -3,24 +3,48 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Save Library</title>
+  <title>Video / Library</title>
   <link rel="stylesheet" href="popup.css">
 </head>
 <body>
   <header class="header">
     <div>
-      <h1>Library</h1>
-      <p>Saved from anywhere on the web</p>
+      <h1>Video / Library</h1>
+      <p>Save YouTube videos and web links with a right-click</p>
     </div>
-    <span class="brand-mark" aria-hidden="true">S</span>
+    <span class="brand-mark" aria-hidden="true">V/L</span>
   </header>
-  <button id="save-current" class="save-current" type="button">Save this page</button>
+  <nav class="tabs" aria-label="Library type">
+    <button id="videos-tab" class="tab active" type="button" aria-selected="true">Video</button>
+    <button id="library-tab" class="tab" type="button" aria-selected="false">Library</button>
+  </nav>
   <p id="status" class="status" role="status" aria-live="polite"></p>
-  <label class="search-label" for="search">Search your library</label>
-  <input id="search" class="search" type="search" placeholder="Search saved pages">
-  <section class="library-section" aria-label="Saved pages">
-    <div id="library-list" class="library-list"></div>
-  </section>
+  <label class="search-label" for="search">Search <span id="search-kind">videos</span></label>
+  <input id="search" class="search" type="search" placeholder="Search saved videos">
+  <div class="workspace">
+    <aside class="sidebar">
+      <div id="filter-list" class="filter-list" aria-label="Channels and groups"></div>
+      <form id="create-form" class="create-form">
+        <label id="create-label" for="group-name">New channel</label>
+        <input id="group-name" type="text" maxlength="60" placeholder="Channel or group name">
+        <button id="create-button" type="submit">Create channel</button>
+      </form>
+    </aside>
+    <main class="content">
+      <section id="group-editor" class="group-editor" hidden>
+        <h2 id="editor-title">Choose channels</h2>
+        <p>Videos from selected channels will also appear in this custom channel.</p>
+        <div id="editor-channels" class="editor-channels"></div>
+        <div class="editor-actions">
+          <button id="editor-save" type="button">Save selection</button>
+          <button id="editor-cancel" class="secondary-button" type="button">Cancel</button>
+        </div>
+      </section>
+      <section class="library-section" aria-label="Saved items">
+        <div id="library-list" class="library-list"></div>
+      </section>
+    </main>
+  </div>
   <script src="popup.js"></script>
 </body>
 </html>
