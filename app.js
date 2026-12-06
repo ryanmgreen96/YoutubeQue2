@@ -8,7 +8,6 @@ const SAVED_LINKS_APP_KEY = 'ytSavedVideos_v1'
 const HEADER_LINKS_KEY = 'ytHeaderLinks_v1'
 const TOPBAR_ROWS_KEY = 'ytTopbarRows_v1'
 const TOPBAR_ACTIVE_ROW_KEY = 'ytTopbarActiveRow_v1'
-const TOPBAR_SECONDARY_ROW_KEY = 'ytTopbarSecondaryRow_v1'
 const TOPBAR_LINK_COPY_KEY = 'ytTopbarLinkCopy_v1'
 const THEME_INDEX_KEY = 'ytThemeIndex_v1'
 const SCROLL_POSITIONS_KEY = 'ytScrollPositions_v1'
@@ -836,6 +835,10 @@ function setQuickJournalNoteCollapsed(page, tab, note, collapsed){
 function resizeQuickJournalNote(input){
   input.style.height = 'auto'
   input.style.height = `${input.scrollHeight}px`
+  if(document.activeElement!==input) return
+  const visibleBottom = sections.getBoundingClientRect().bottom - 70
+  const overlap = input.getBoundingClientRect().bottom - visibleBottom
+  if(overlap>0) sections.scrollTop += overlap
 }
 function renderQuickJournalPage(page){
   const tab = page.tabs.find((item)=>item.id===page.activeTabId) || page.tabs[0]
@@ -4906,13 +4909,7 @@ function ensureTopbarState(){
     activeTopbarRowId = topbarRows[0].id
     saveTopbarActiveRowId()
   }
-  const savedSecondaryRow = localStorage.getItem(TOPBAR_SECONDARY_ROW_KEY)
-  secondaryTopbarRowIndex = savedSecondaryRow==='2' || savedSecondaryRow===topbarRows[2].id ? 2 : 1
-  if(savedSecondaryRow!=='1' && savedSecondaryRow!=='2'){
-    saveTopbarSecondaryRowId()
-  }
 }
-function saveTopbarSecondaryRowId(){ localStorage.setItem(TOPBAR_SECONDARY_ROW_KEY, String(secondaryTopbarRowIndex)) }
 function getActiveTopbarRow(){
   ensureTopbarState()
   return topbarRows.find(row=>row.id===activeTopbarRowId) || topbarRows[0]
@@ -5116,7 +5113,6 @@ function moveTopbarLinkToOtherLowerRow(linkId){
 }
 function advanceTopbarSecondaryRow(){
   secondaryTopbarRowIndex = secondaryTopbarRowIndex===1 ? 2 : 1
-  saveTopbarSecondaryRowId()
   renderHeaderLinks()
 }
 function renameTopbarLink(linkId){
