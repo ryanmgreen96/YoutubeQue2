@@ -173,7 +173,7 @@ async function saveCurrentVideo(tab){
     id:uid(),
     videoId,
     url:`https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}`,
-    title:metadata.title || cleanYouTubeTitle(tab.title) || 'YouTube video',
+    title:usableVideoTitle(metadata.title) || usableVideoTitle(tab.title) || 'YouTube video',
     created:new Date().toISOString(),
     channelId:ignored ? 'uncategorized' : (channelId || 'uncategorized'),
     channelName:metadata.channelName || '',
@@ -249,7 +249,7 @@ function sendTabMessage(tabId, message){
 function isArchivePage(tab){
   try{
     const hostname = new URL(tab && tab.url || '').hostname
-    return hostname === 'archive.org' || hostname === 'www.archive.org'
+    return hostname === 'archive.org' || hostname.endsWith('.archive.org')
   }catch(e){
     return false
   }
@@ -281,6 +281,11 @@ function getYouTubeVideoId(url){
 
 function cleanYouTubeTitle(title){
   return typeof title === 'string' ? title.replace(/\s+-\s+YouTube$/, '').trim() : ''
+}
+
+function usableVideoTitle(title){
+  const cleaned = cleanYouTubeTitle(title)
+  return cleaned && !/^(?:watch|youtube|youtube video)$/i.test(cleaned) ? cleaned : ''
 }
 
 function fallbackTitleFromUrl(rawUrl){

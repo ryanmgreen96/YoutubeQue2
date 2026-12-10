@@ -19,9 +19,15 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse)=>{
 
   if(message.type !== 'get-youtube-video-metadata') return
 
-  const title = document.querySelector('meta[property="og:title"]')?.content
-    || document.querySelector('meta[name="title"]')?.content
-    || document.title.replace(/\s+-\s+YouTube$/, '').trim()
+  const titleCandidates = [
+    document.querySelector('h1.ytd-watch-metadata yt-formatted-string')?.textContent,
+    document.querySelector('meta[property="og:title"]')?.content,
+    document.querySelector('meta[name="title"]')?.content,
+    document.title
+  ]
+  const title = titleCandidates
+    .map((candidate)=>typeof candidate === 'string' ? candidate.replace(/\s+-\s+YouTube$/, '').trim() : '')
+    .find((candidate)=>candidate && !/^(?:watch|youtube|youtube video)$/i.test(candidate)) || ''
   const channelLink = document.querySelector('ytd-watch-metadata #channel-name a')
     || document.querySelector('ytd-channel-name a')
   const channelName = channelLink?.textContent?.trim()

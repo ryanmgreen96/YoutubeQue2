@@ -27,7 +27,8 @@
         "https://www.youtube.com/*",
         "https://youtube.com/*",
         "https://archive.org/*",
-        "https://www.archive.org/*"
+        "https://www.archive.org/*",
+        "https://*.archive.org/*"
       ],
       "js": ["contentScript.js"]
     }

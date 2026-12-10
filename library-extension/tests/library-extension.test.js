@@ -97,3 +97,78 @@ test('saving a YouTube video keeps the page title and channel metadata', async (
   assert.equal(store.ytLibraryItems_v1.length, 0)
   assert.equal(store.ytVideoChannels_v1[0].name, 'Example Channel')
 })
+
+test('saving a YouTube video ignores generic metadata titles', async () => {
+  const store = {}
+  const context = vm.createContext({
+    URL:require('node:url').URL,
+    chrome:{
+      runtime:{
+        onInstalled:{addListener(){}},
+        onStartup:{addListener(){}},
+        lastError:null
+      },
+      storage:{
+        onChanged:{addListener(){}},
+        local:{
+          async get(defaults){
+            return {...defaults, ...store}
+          },
+          async set(values){
+            Object.assign(store, values)
+          }
+        }
+      },
+      contextMenus:{onClicked:{addListener(){}}, removeAll(){}, create(){}},
+      tabs:{
+        sendMessage(tabId, message, callback){
+          callback({title:'Watch', channelName:'', channelUrl:''})
+        }
+      }
+    }
+  })
+  vm.runInContext(backgroundSource, context)
+
+  await context.saveCurrentVideo({
+    id:8,
+    url:'https://www.youtube.com/watch?v=video456',
+    title:'The actual video title - YouTube'
+  })
+
+  assert.equal(store.ytLibraryVideos_v1[0].title, 'The actual video title')
+})
+
+test('Archive.org PDF subdomains are treated as Archive pages and saved as Library links', async () => {
+  const store = {}
+  const context = vm.createContext({
+    URL:require('node:url').URL,
+    chrome:{
+      runtime:{
+        onInstalled:{addListener(){}},
+        onStartup:{addListener(){}},
+        lastError:null
+      },
+      storage:{
+        onChanged:{addListener(){}},
+        local:{
+          async get(defaults){
+            return {...defaults, ...store}
+          },
+          async set(values){
+            Object.assign(store, values)
+          }
+        }
+      },
+      contextMenus:{onClicked:{addListener(){}}, removeAll(){}, create(){}}
+    }
+  })
+  vm.runInContext(backgroundSource, context)
+  const pdfUrl = 'https://dn760008.eu.archive.org/0/items/adventuresofafri00cano/adventuresofafri00cano.pdf'
+
+  assert.equal(context.isArchivePage({url:pdfUrl}), true)
+  await context.saveLibraryItem(pdfUrl, 'Adventures of an African slaver')
+
+  assert.equal(store.ytLibraryItems_v1[0].url, pdfUrl)
+  assert.equal(store.ytLibraryItems_v1[0].title, 'Adventures of an African slaver')
+  assert.equal(store.ytLibraryVideos_v1, undefined)
+})
