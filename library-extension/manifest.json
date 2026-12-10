@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "Video / Library",
+  "name": "Library",
   "version": "0.1.0",
-  "description": "Save YouTube videos by channel and group links from the web.",
+  "description": "Save YouTube videos, web links, and PDFs to your library.",
   "icons": {
     "16": "icons/save-16.png",
     "32": "icons/save-32.png",
@@ -11,7 +11,7 @@
   },
   "permissions": ["contextMenus", "tabs", "storage", "scripting"],
   "action": {
-    "default_title": "Open Video / Library",
+    "default_title": "Open Library",
     "default_icon": {
       "16": "icons/save-16.png",
       "32": "icons/save-32.png"

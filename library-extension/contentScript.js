@@ -17,6 +17,11 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse)=>{
     return true
   }
 
+  if(message.type === 'get-youtube-video-link-metadata'){
+    sendResponse(getYouTubeVideoLinkMetadata(typeof message.url === 'string' ? message.url : ''))
+    return true
+  }
+
   if(message.type !== 'get-youtube-video-metadata') return
 
   const titleCandidates = [
@@ -43,3 +48,53 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse)=>{
   sendResponse({title, channelName, channelUrl})
   return true
 })
+
+function getYouTubeVideoLinkMetadata(targetUrl){
+  let target
+  try{
+    target = new URL(targetUrl).href
+  }catch(e){
+    return {}
+  }
+  const links = Array.from(document.querySelectorAll('a[href]')).filter((candidate)=>{
+    try{
+      return new URL(candidate.href).href === target
+    }catch(e){
+      return false
+    }
+  })
+  const link = links.find((candidate)=>{
+    return candidate.id === 'video-title-link'
+      || candidate.hasAttribute('title')
+      || Boolean(candidate.querySelector('#video-title'))
+      || Boolean(candidate.getAttribute('aria-label'))
+      || Boolean(candidate.textContent.trim())
+  }) || links[0]
+  if(!link) return {}
+
+  const renderer = link.closest(
+    'ytd-rich-item-renderer, ytd-compact-video-renderer, ytd-video-renderer, ytd-rich-grid-media, ytd-playlist-video-renderer'
+  )
+  const titleNode = renderer?.querySelector('#video-title')
+  const title = [
+    titleNode?.textContent,
+    titleNode?.getAttribute('title'),
+    link.getAttribute('title'),
+    link.getAttribute('aria-label'),
+    link.querySelector('#video-title')?.textContent,
+    link.querySelector('img')?.getAttribute('alt'),
+    link.textContent
+  ].map((candidate)=>typeof candidate === 'string' ? candidate.trim() : '')
+    .find((candidate)=>candidate && !/^(?:watch|youtube|youtube video)$/i.test(candidate)) || ''
+  const channelLink = renderer?.querySelector(
+    '#channel-name a, ytd-channel-name a, a[href^="/@"], a[href^="/channel/"]'
+  )
+  const channelName = channelLink?.textContent?.trim() || ''
+  let channelUrl = ''
+  try{
+    channelUrl = channelLink ? new URL(channelLink.getAttribute('href'), location.origin).href : ''
+  }catch(e){
+    channelUrl = ''
+  }
+  return {title, channelName, channelUrl}
+}

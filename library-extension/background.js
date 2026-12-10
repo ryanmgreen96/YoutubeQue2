@@ -6,13 +6,13 @@ const IGNORED_CHANNELS_KEY = 'ytIgnoredVideoChannels_v1'
 
 chrome.runtime.onInstalled.addListener(()=>{
   migrateLegacyYouTubeVideos().catch((error)=>{
-    console.error('Could not move older YouTube saves into Video / Library', error)
+    console.error('Could not move older YouTube saves into Library', error)
   })
   rebuildContextMenus()
 })
 chrome.runtime.onStartup.addListener(()=>{
   migrateLegacyYouTubeVideos().catch((error)=>{
-    console.error('Could not move older YouTube saves into Video / Library', error)
+    console.error('Could not move older YouTube saves into Library', error)
   })
   rebuildContextMenus()
 })
@@ -26,13 +26,13 @@ function rebuildContextMenus(){
   chrome.contextMenus.removeAll(()=>{
     chrome.contextMenus.create({
       id:'save-to-library',
-      title:'Save to Library',
+      title:'Save to Book',
       contexts:['page','link']
     })
     chrome.contextMenus.create({
       id:'save-to-video-library',
-      title:'Save video to Video / Library',
-      contexts:['page','video'],
+      title:'Save video to Library',
+      contexts:['page','video','link'],
       documentUrlPatterns:['*://youtube.com/*','*://www.youtube.com/*','*://youtu.be/*']
     })
     chrome.storage.local.get({[LIBRARY_GROUPS_KEY]: []}, (result)=>{
@@ -40,7 +40,7 @@ function rebuildContextMenus(){
       if(groups.length){
         chrome.contextMenus.create({
           id:'save-to-library-groups',
-          title:'Save to Library in group',
+          title:'Save to Book in group',
           contexts:['page','link']
         })
       }
@@ -59,9 +59,10 @@ function rebuildContextMenus(){
 
 chrome.contextMenus.onClicked.addListener((info, tab)=>{
   if(info.menuItemId === 'save-to-video-library'){
-    saveCurrentVideo(tab).catch((error)=>{
-      console.error('Could not save video to Video / Library', error)
-    })
+    const save = info.linkUrl
+      ? saveLinkedVideo(tab, info.linkUrl, info)
+      : saveCurrentVideo(tab)
+    save.catch((error)=>console.error('Could not save video to Library', error))
     return
   }
 
@@ -70,16 +71,18 @@ chrome.contextMenus.onClicked.addListener((info, tab)=>{
     : ''
   if(info.menuItemId !== 'save-to-library' && !groupId) return
 
-  if(info.menuItemId === 'save-to-library' && !info.linkUrl && isYouTubeVideoPage(tab)){
-    saveCurrentVideo(tab).catch((error)=>{
-      console.error('Could not save video to Video / Library', error)
-    })
+  const targetUrl = info.linkUrl || info.pageUrl || (tab && tab.url) || ''
+  if(isYouTubeVideoUrl(targetUrl)){
+    const save = info.linkUrl
+      ? saveLinkedVideo(tab, targetUrl, info)
+      : saveCurrentVideo(tab)
+    save.catch((error)=>console.error('Could not save video to Library', error))
     return
   }
 
-  const url = info.linkUrl || info.pageUrl || (tab && tab.url) || ''
+  const url = targetUrl
   getLibraryItemTitle(info, tab, url).then((title)=>saveLibraryItem(url, title, groupId)).catch((error)=>{
-    console.error('Could not save item to Library', error)
+    console.error('Could not save item to Book', error)
   })
 })
 
@@ -153,6 +156,20 @@ async function saveCurrentVideo(tab){
   }
 
   const metadata = await getVideoMetadata(tab)
+  return saveYouTubeVideo(parsedUrl.href, metadata, tab.title)
+}
+
+async function saveLinkedVideo(tab, url, info){
+  if(!tab || typeof tab.id !== 'number'){
+    throw new Error('Could not read the current tab')
+  }
+  const metadata = await getLinkedVideoMetadata(tab, url)
+  const selectionTitle = typeof info.selectionText === 'string' ? info.selectionText.trim() : ''
+  return saveYouTubeVideo(url, metadata, selectionTitle)
+}
+
+async function saveYouTubeVideo(rawUrl, metadata, fallbackTitle=''){
+  const parsedUrl = new URL(rawUrl)
   const videoId = getYouTubeVideoId(parsedUrl)
   if(!videoId){
     throw new Error('This YouTube page does not contain a video')
@@ -173,7 +190,7 @@ async function saveCurrentVideo(tab){
     id:uid(),
     videoId,
     url:`https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}`,
-    title:usableVideoTitle(metadata.title) || usableVideoTitle(tab.title) || 'YouTube video',
+    title:usableVideoTitle(metadata.title) || usableVideoTitle(fallbackTitle) || `YouTube video ${videoId}`,
     created:new Date().toISOString(),
     channelId:ignored ? 'uncategorized' : (channelId || 'uncategorized'),
     channelName:metadata.channelName || '',
@@ -197,6 +214,13 @@ function getVideoMetadata(tab){
   }
   return requestPageMessage(tab, {type:'get-youtube-video-metadata'}).catch((error)=>{
     console.warn('Could not read YouTube video metadata', error)
+    return {}
+  })
+}
+
+function getLinkedVideoMetadata(tab, url){
+  return requestPageMessage(tab, {type:'get-youtube-video-link-metadata', url}).catch((error)=>{
+    console.warn('Could not read YouTube sidebar video metadata', error)
     return {}
   })
 }
@@ -259,9 +283,9 @@ function isYouTubeUrl(url){
   return url.hostname === 'youtube.com' || url.hostname === 'www.youtube.com' || url.hostname === 'youtu.be'
 }
 
-function isYouTubeVideoPage(tab){
+function isYouTubeVideoUrl(rawUrl){
   try{
-    const url = new URL(tab && tab.url || '')
+    const url = new URL(rawUrl)
     return isYouTubeUrl(url) && Boolean(getYouTubeVideoId(url))
   }catch(e){
     return false
@@ -317,8 +341,9 @@ async function saveLibraryItem(url, title, groupId=''){
   }catch(e){
     throw new Error('This page does not have a valid URL to save')
   }
-  if(parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:'){
-    throw new Error('Only HTTP and HTTPS pages can be saved')
+  const isLocalPdf = parsedUrl.protocol === 'file:' && isPdfUrl(parsedUrl)
+  if(parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:' && !isLocalPdf){
+    throw new Error('Only HTTP(S) pages and PDF files can be saved')
   }
 
   const item = {
@@ -326,12 +351,17 @@ async function saveLibraryItem(url, title, groupId=''){
     url:parsedUrl.href,
     title:(typeof title === 'string' ? title.trim() : '') || fallbackTitleFromUrl(parsedUrl.href),
     created:new Date().toISOString(),
-    groupId:typeof groupId === 'string' ? groupId : ''
+    groupId:typeof groupId === 'string' ? groupId : '',
+    kind:isPdfUrl(parsedUrl) ? 'pdf' : 'link'
   }
   const result = await chrome.storage.local.get({[LIBRARY_ITEMS_KEY]: []})
   const updated = upsertSavedLibraryItem(result[LIBRARY_ITEMS_KEY], item)
   await chrome.storage.local.set({[LIBRARY_ITEMS_KEY]:updated.items})
   return {item, alreadySaved:updated.alreadySaved}
+}
+
+function isPdfUrl(url){
+  return /\.pdf$/i.test(url.pathname)
 }
 
 function uid(){ return Date.now().toString(36)+Math.random().toString(36).slice(2,8) }

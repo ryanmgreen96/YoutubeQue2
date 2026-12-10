@@ -138,7 +138,60 @@ test('saving a YouTube video ignores generic metadata titles', async () => {
   assert.equal(store.ytLibraryVideos_v1[0].title, 'The actual video title')
 })
 
-test('Archive.org PDF subdomains are treated as Archive pages and saved as Library links', async () => {
+test('saving a YouTube sidebar link adds its title and channel to Video, not Book', async () => {
+  const store = {}
+  let onContextMenuClick
+  const context = vm.createContext({
+    URL:require('node:url').URL,
+    chrome:{
+      runtime:{
+        onInstalled:{addListener(){}},
+        onStartup:{addListener(){}},
+        lastError:null
+      },
+      storage:{
+        onChanged:{addListener(){}},
+        local:{
+          async get(defaults){
+            return {...defaults, ...store}
+          },
+          async set(values){
+            Object.assign(store, values)
+          }
+        }
+      },
+      contextMenus:{
+        onClicked:{addListener(callback){ onContextMenuClick = callback }},
+        removeAll(){},
+        create(){}
+      },
+      tabs:{
+        sendMessage(tabId, message, callback){
+          assert.equal(message.type, 'get-youtube-video-link-metadata')
+          callback({
+            title:'A titled sidebar video',
+            channelName:'Sidebar Channel',
+            channelUrl:'https://www.youtube.com/@sidebar'
+          })
+        }
+      }
+    }
+  })
+  vm.runInContext(backgroundSource, context)
+
+  onContextMenuClick(
+    {menuItemId:'save-to-library', linkUrl:'https://www.youtube.com/watch?v=sidebar123'},
+    {id:9, url:'https://www.youtube.com/watch?v=current456', title:'Current video'}
+  )
+  await new Promise((resolve)=>setTimeout(resolve, 0))
+
+  assert.equal(store.ytLibraryVideos_v1[0].videoId, 'sidebar123')
+  assert.equal(store.ytLibraryVideos_v1[0].title, 'A titled sidebar video')
+  assert.equal(store.ytLibraryVideos_v1[0].channelName, 'Sidebar Channel')
+  assert.equal(store.ytLibraryItems_v1, undefined)
+})
+
+test('Archive.org PDF subdomains are treated as Archive pages and saved to Book', async () => {
   const store = {}
   const context = vm.createContext({
     URL:require('node:url').URL,
@@ -167,8 +220,16 @@ test('Archive.org PDF subdomains are treated as Archive pages and saved as Libra
 
   assert.equal(context.isArchivePage({url:pdfUrl}), true)
   await context.saveLibraryItem(pdfUrl, 'Adventures of an African slaver')
+  await context.saveLibraryItem('file:///C:/Documents/manual.pdf', 'Local manual')
 
-  assert.equal(store.ytLibraryItems_v1[0].url, pdfUrl)
-  assert.equal(store.ytLibraryItems_v1[0].title, 'Adventures of an African slaver')
+  assert.equal(store.ytLibraryItems_v1[0].url, 'file:///C:/Documents/manual.pdf')
+  assert.equal(store.ytLibraryItems_v1[0].kind, 'pdf')
+  assert.equal(store.ytLibraryItems_v1[1].url, pdfUrl)
+  assert.equal(store.ytLibraryItems_v1[1].title, 'Adventures of an African slaver')
+  assert.equal(store.ytLibraryItems_v1[1].kind, 'pdf')
   assert.equal(store.ytLibraryVideos_v1, undefined)
+  await assert.rejects(
+    context.saveLibraryItem('file:///C:/Documents/notes.txt', 'Notes'),
+    /Only HTTP/
+  )
 })

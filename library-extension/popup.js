@@ -60,8 +60,8 @@ function setTab(tab){
   libraryTab.classList.toggle('active', tab === 'library')
   videosTab.setAttribute('aria-selected', String(tab === 'videos'))
   libraryTab.setAttribute('aria-selected', String(tab === 'library'))
-  searchKind.textContent = tab === 'videos' ? 'videos' : 'links'
-  searchInput.placeholder = tab === 'videos' ? 'Search saved videos' : 'Search saved links'
+  searchKind.textContent = tab === 'videos' ? 'videos' : 'items'
+  searchInput.placeholder = tab === 'videos' ? 'Search saved videos' : 'Search saved items'
   createLabel.textContent = tab === 'videos' ? 'New custom channel' : 'New group'
   createInput.placeholder = tab === 'videos' ? 'Custom channel name' : 'Group name'
   createButton.textContent = tab === 'videos' ? 'Create channel' : 'Create group'
@@ -83,7 +83,7 @@ function renderFilters(){
       ...videoChannels.filter((channel)=>channel && typeof channel.id === 'string')
     ]
     : [
-      {id:'all', name:'All links'},
+      {id:'all', name:'All items'},
       {id:'ungrouped', name:'Ungrouped'},
       ...libraryGroups.filter((group)=>group && typeof group.id === 'string')
     ]
@@ -159,8 +159,8 @@ function renderItems(){
     empty.textContent = items.length
       ? 'No matching saved items.'
       : activeTab === 'videos'
-        ? 'No videos saved yet. Right-click a YouTube video and choose “Save video to Video / Library”.'
-        : 'No links saved yet. Right-click a page or link and choose “Save to Library”.'
+        ? 'No videos saved yet. Right-click a YouTube video and choose “Save video to Library”.'
+        : 'No items saved yet. Right-click a page, link, or PDF and choose “Save to Book”.'
     libraryList.appendChild(empty)
     return
   }
@@ -182,14 +182,16 @@ function renderItems(){
     detail.className = 'item-domain'
     detail.textContent = activeTab === 'videos'
       ? (item.channelName || 'Uncategorized channel')
-      : getDomain(item.url)
+      : item.kind === 'pdf'
+        ? `PDF · ${item.url.startsWith('file:') ? 'Local file' : getDomain(item.url)}`
+        : getDomain(item.url)
     link.append(title, detail)
 
     const removeButton = document.createElement('button')
     removeButton.className = 'remove-item'
     removeButton.type = 'button'
     removeButton.textContent = '×'
-    removeButton.title = activeTab === 'videos' ? 'Remove video' : 'Remove link'
+    removeButton.title = activeTab === 'videos' ? 'Remove video' : 'Remove item'
     removeButton.setAttribute('aria-label', `Remove ${item.title || item.url}`)
     removeButton.addEventListener('click', ()=>removeSavedItem(item.id, activeTab === 'videos'))
     row.append(link, removeButton)
@@ -256,7 +258,7 @@ async function createFilter(){
     const group = {id:uid(), name}
     await chrome.storage.local.set({[LIBRARY_GROUPS_KEY]:[...libraryGroups, group]})
     activeFilterId = group.id
-    setStatus(`Created Library group “${name}”.`)
+    setStatus(`Created Book group “${name}”.`)
   }
   createInput.value = ''
   await loadLibrary()
@@ -344,7 +346,7 @@ async function removeLibraryGroup(groupId){
     [LIBRARY_ITEMS_KEY]:libraryItems.map((item)=>item.groupId === groupId ? {...item, groupId:''} : item)
   })
   activeFilterId = 'all'
-  setStatus(`Removed group “${group.name}”; its links are now Ungrouped.`)
+  setStatus(`Removed group “${group.name}”; its items are now Ungrouped.`)
 }
 
 async function removeSavedItem(id, isVideo){
@@ -358,7 +360,7 @@ async function removeSavedItem(id, isVideo){
     libraryItems = next
   }
   renderItems()
-  setStatus(isVideo ? 'Removed video from Video / Library.' : 'Removed link from Library.')
+  setStatus(isVideo ? 'Removed video from Library.' : 'Removed item from Book.')
 }
 
 function showError(error){

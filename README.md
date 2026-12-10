@@ -6,7 +6,7 @@ A simple queue app and browser extension for YouTube videos and saved links.
 
 - `index.html`, `styles.css`, `app.js`: web app
 - `manifest.json`, `background.js`, `contentScript.js`: existing YouTube queue extension
-- `library-extension/`: separate **Video / Library** browser extension and saved-items viewer
+- `library-extension/`: separate **Library** browser extension and saved-items viewer
 
 ## Quick setup
 
@@ -14,13 +14,14 @@ A simple queue app and browser extension for YouTube videos and saved links.
 2. Enable GitHub Pages (Settings -> Pages, source: `main` branch, `/root`).
 3. Load the root folder as an unpacked extension to use the existing YouTube queue extension.
    When opening `index.html` from a `file://` URL, enable the extension's **Allow access to file URLs** setting so Music duration lookup can use the extension.
-4. To install **Save** separately, load the `library-extension/` folder as another unpacked extension.
+4. To install **Library** separately, load the `library-extension/` folder as another unpacked extension.
 
 ## Usage
 
-- Click the **Video / Library** extension button to open the wider viewer. Its **Video** and **Library** tabs keep YouTube videos separate from saved web links. Right-click a YouTube page or player and choose **Save video to Video / Library**; the viewer records the video's title and channel. Videos are added to their channel automatically. Create custom channels and hold one to collect other channels; right-click a channel to remove it and move its saved videos to **Uncategorized**.
-- Right-click a page or link and choose **Save to Library** to save a web link. Create groups in the **Library** tab; group names appear under **Save to Library** in the browser context menu. Right-click a saved group to remove it; its links return to **Ungrouped**.
-- The **Video / Library** extension stores its items independently from the existing YouTube queue extension and website. There is no separate popup save button; saving is done from the browser context menu.
+- Click the **Library** extension button to open the wider viewer. Its **Video** and **Book** tabs keep YouTube videos separate from saved links and PDFs. Right-click a YouTube page, player, or sidebar video and choose **Save video to Library**; the viewer records the video's title and channel. Videos are added to their channel automatically. Create custom channels and hold one to collect other channels; right-click a channel to remove it and move its saved videos to **Uncategorized**.
+- Right-click a web page, link, or PDF and choose **Save to Book** to save it. Create groups in the **Book** tab; group names appear under **Save to Book in group** in the browser context menu. Right-click a saved group to remove it; its items return to **Ungrouped**.
+- To open saved local PDFs from the extension, enable **Allow access to file URLs** in the Library extension's details in Edge.
+- The **Library** extension stores its items independently from the existing YouTube queue extension and website. There is no separate popup save button; saving is done from the browser context menu.
 - The web app reads URL parameters and adds items to local storage.
 - On the Music page, hold a tab name to enter tab reorder mode. Left-click a tab to move it one position left, right-click to move it one position right, and hold a tab again to exit. Each tab also has a **★** favorite mode. Turn it on and right-click a video to favorite it and move it to the top of that tab without changing your scroll position.
 - Use the **▶** button beside Music's favorite mode to collect videos from any Music tab into one queue. Left-click it to enter or preview the queue; right-click it to clear the queue and exit selection mode. In queue mode, left-click a video to add its full-length version; right-click to add its saved start time/zones. Right-click a video outside queue mode to play its saved zones (or saved start time). Long-press right-click a video to edit its start time and zones. Playback zones are separate Start/End blocks; blocks play in order, and an empty End plays through the end of the video. Click a queued item to move it up and right-click it to move it down, then choose **Start from first** or **Continue from current**. The currently playing item is highlighted when the player API is available. Queue playback does not depend on duration lookup; YouTube advances through the embedded playlist when its player API is unavailable for items without zones. Music thumbnails show each video's duration in `minutes:seconds` format.
