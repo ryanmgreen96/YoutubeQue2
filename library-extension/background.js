@@ -1,5 +1,4 @@
 const LIBRARY_ITEMS_KEY = 'ytLibraryItems_v1'
-const LIBRARY_GROUPS_KEY = 'ytLibraryGroups_v1'
 const VIDEO_ITEMS_KEY = 'ytLibraryVideos_v1'
 const VIDEO_CHANNELS_KEY = 'ytVideoChannels_v1'
 const IGNORED_CHANNELS_KEY = 'ytIgnoredVideoChannels_v1'
@@ -16,61 +15,17 @@ chrome.runtime.onStartup.addListener(()=>{
   })
   rebuildContextMenus()
 })
-chrome.storage.onChanged.addListener((changes, area)=>{
-  if(area === 'local' && changes[LIBRARY_GROUPS_KEY]){
-    rebuildContextMenus()
-  }
-})
-
 function rebuildContextMenus(){
   chrome.contextMenus.removeAll(()=>{
     chrome.contextMenus.create({
       id:'save-to-library',
-      title:'Save to Book',
-      contexts:['page','link']
-    })
-    chrome.contextMenus.create({
-      id:'save-to-video-library',
-      title:'Save video to Library',
-      contexts:['page','video','link'],
-      documentUrlPatterns:['*://youtube.com/*','*://www.youtube.com/*','*://youtu.be/*']
-    })
-    chrome.storage.local.get({[LIBRARY_GROUPS_KEY]: []}, (result)=>{
-      const groups = Array.isArray(result[LIBRARY_GROUPS_KEY]) ? result[LIBRARY_GROUPS_KEY] : []
-      if(groups.length){
-        chrome.contextMenus.create({
-          id:'save-to-library-groups',
-          title:'Save to Book in group',
-          contexts:['page','link']
-        })
-      }
-      groups.forEach((group)=>{
-        if(!group || typeof group.id !== 'string' || typeof group.name !== 'string') return
-        chrome.contextMenus.create({
-          id:`save-library-group:${group.id}`,
-          parentId:'save-to-library-groups',
-          title:`Save to ${group.name}`,
-          contexts:['page','link']
-        })
-      })
+      title:'Save to Library',
+      contexts:['page','link','video']
     })
   })
 }
 
 chrome.contextMenus.onClicked.addListener((info, tab)=>{
-  if(info.menuItemId === 'save-to-video-library'){
-    const save = info.linkUrl
-      ? saveLinkedVideo(tab, info.linkUrl, info)
-      : saveCurrentVideo(tab)
-    save.catch((error)=>console.error('Could not save video to Library', error))
-    return
-  }
-
-  const groupId = typeof info.menuItemId === 'string' && info.menuItemId.indexOf('save-library-group:') === 0
-    ? info.menuItemId.slice('save-library-group:'.length)
-    : ''
-  if(info.menuItemId !== 'save-to-library' && !groupId) return
-
   const targetUrl = info.linkUrl || info.pageUrl || (tab && tab.url) || ''
   if(isYouTubeVideoUrl(targetUrl)){
     const save = info.linkUrl
@@ -81,7 +36,7 @@ chrome.contextMenus.onClicked.addListener((info, tab)=>{
   }
 
   const url = targetUrl
-  getLibraryItemTitle(info, tab, url).then((title)=>saveLibraryItem(url, title, groupId)).catch((error)=>{
+  getLibraryItemTitle(info, tab, url).then((title)=>saveLibraryItem(url, title)).catch((error)=>{
     console.error('Could not save item to Book', error)
   })
 })
@@ -309,7 +264,11 @@ function cleanYouTubeTitle(title){
 
 function usableVideoTitle(title){
   const cleaned = cleanYouTubeTitle(title)
-  return cleaned && !/^(?:watch|youtube|youtube video)$/i.test(cleaned) ? cleaned : ''
+  return cleaned
+    && !/^(?:watch|youtube|youtube video)$/i.test(cleaned)
+    && !/^\d{1,2}:\d{2}(?::\d{2})?$/.test(cleaned)
+    ? cleaned
+    : ''
 }
 
 function fallbackTitleFromUrl(rawUrl){

@@ -7,20 +7,11 @@
   <link rel="stylesheet" href="popup.css">
 </head>
 <body>
-  <header class="header">
-    <div>
-      <h1>Library</h1>
-      <p>Save videos, links, and PDFs with a right-click</p>
-    </div>
-    <span class="brand-mark" aria-hidden="true">L</span>
-  </header>
   <nav class="tabs" aria-label="Library sections">
     <button id="videos-tab" class="tab active" type="button" aria-selected="true">Video</button>
     <button id="library-tab" class="tab" type="button" aria-selected="false">Book</button>
   </nav>
   <p id="status" class="status" role="status" aria-live="polite"></p>
-  <label class="search-label" for="search">Search <span id="search-kind">videos</span></label>
-  <input id="search" class="search" type="search" placeholder="Search saved videos">
   <div class="workspace">
     <aside class="sidebar">
       <div id="filter-list" class="filter-list" aria-label="Channels and groups"></div>

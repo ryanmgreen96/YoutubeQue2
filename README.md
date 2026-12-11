@@ -18,8 +18,8 @@ A simple queue app and browser extension for YouTube videos and saved links.
 
 ## Usage
 
-- Click the **Library** extension button to open the wider viewer. Its **Video** and **Book** tabs keep YouTube videos separate from saved links and PDFs. Right-click a YouTube page, player, or sidebar video and choose **Save video to Library**; the viewer records the video's title and channel. Videos are added to their channel automatically. Create custom channels and hold one to collect other channels; right-click a channel to remove it and move its saved videos to **Uncategorized**.
-- Right-click a web page, link, or PDF and choose **Save to Book** to save it. Create groups in the **Book** tab; group names appear under **Save to Book in group** in the browser context menu. Right-click a saved group to remove it; its items return to **Ungrouped**.
+- Click the **Library** extension button to open the wider viewer. Its **Video** and **Book** tabs keep YouTube videos separate from saved links and PDFs. Right-click a YouTube video, page, or sidebar video and choose **Save to Library**; YouTube videos go to **Video** with their title and channel, while other pages and links go to **Book**. Videos are added to their channel automatically. Create custom channels and hold one to collect other channels; right-click a channel to remove it and move its saved videos to **Uncategorized**.
+- Right-click a web page, link, or PDF and choose **Save to Library** to save it to **Book**.
 - To open saved local PDFs from the extension, enable **Allow access to file URLs** in the Library extension's details in Edge.
 - The **Library** extension stores its items independently from the existing YouTube queue extension and website. There is no separate popup save button; saving is done from the browser context menu.
 - The web app reads URL parameters and adds items to local storage.

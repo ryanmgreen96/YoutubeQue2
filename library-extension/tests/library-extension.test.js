@@ -41,6 +41,32 @@ test('upsertSavedLibraryItem updates duplicates without changing their identity 
   assert.equal(result.items[1].id, 'other')
 })
 
+test('rebuildContextMenus creates one menu that automatically routes saved items', () => {
+  const menus = []
+  const context = vm.createContext({
+    chrome:{
+      runtime:{
+        onInstalled:{addListener(){}},
+        onStartup:{addListener(){}}
+      },
+      storage:{onChanged:{addListener(){}}},
+      contextMenus:{
+        onClicked:{addListener(){}},
+        removeAll(callback){ callback() },
+        create(menu){ menus.push(menu) }
+      }
+    }
+  })
+  vm.runInContext(backgroundSource, context)
+
+  context.rebuildContextMenus()
+
+  assert.equal(menus.length, 1)
+  assert.equal(menus[0].id, 'save-to-library')
+  assert.equal(menus[0].title, 'Save to Library')
+  assert.deepEqual(Array.from(menus[0].contexts), ['page', 'link', 'video'])
+})
+
 test('saving a YouTube video keeps the page title and channel metadata', async () => {
   const store = {
     ytLibraryItems_v1:[{
@@ -136,6 +162,8 @@ test('saving a YouTube video ignores generic metadata titles', async () => {
   })
 
   assert.equal(store.ytLibraryVideos_v1[0].title, 'The actual video title')
+  assert.equal(context.usableVideoTitle('10:23'), '')
+  assert.equal(context.usableVideoTitle('1:02:03'), '')
 })
 
 test('saving a YouTube sidebar link adds its title and channel to Video, not Book', async () => {

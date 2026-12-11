@@ -63,13 +63,14 @@ function getYouTubeVideoLinkMetadata(targetUrl){
       return false
     }
   })
-  const link = links.find((candidate)=>{
-    return candidate.id === 'video-title-link'
-      || candidate.hasAttribute('title')
-      || Boolean(candidate.querySelector('#video-title'))
-      || Boolean(candidate.getAttribute('aria-label'))
-      || Boolean(candidate.textContent.trim())
-  }) || links[0]
+  const link = links.find((candidate)=>candidate.id === 'video-title-link' || candidate.id === 'video-title')
+    || links.find((candidate)=>[
+      candidate.getAttribute('title'),
+      candidate.getAttribute('aria-label'),
+      candidate.querySelector('#video-title')?.textContent,
+      candidate.textContent
+    ].some(isUsableYouTubeTitle))
+    || links[0]
   if(!link) return {}
 
   const renderer = link.closest(
@@ -85,7 +86,7 @@ function getYouTubeVideoLinkMetadata(targetUrl){
     link.querySelector('img')?.getAttribute('alt'),
     link.textContent
   ].map((candidate)=>typeof candidate === 'string' ? candidate.trim() : '')
-    .find((candidate)=>candidate && !/^(?:watch|youtube|youtube video)$/i.test(candidate)) || ''
+    .find(isUsableYouTubeTitle) || ''
   const channelLink = renderer?.querySelector(
     '#channel-name a, ytd-channel-name a, a[href^="/@"], a[href^="/channel/"]'
   )
@@ -97,4 +98,11 @@ function getYouTubeVideoLinkMetadata(targetUrl){
     channelUrl = ''
   }
   return {title, channelName, channelUrl}
+}
+
+function isUsableYouTubeTitle(title){
+  return typeof title === 'string'
+    && Boolean(title.trim())
+    && !/^(?:watch|youtube|youtube video)$/i.test(title.trim())
+    && !/^\d{1,2}:\d{2}(?::\d{2})?$/.test(title.trim())
 }

@@ -13,8 +13,6 @@ const DEFAULTS = {
 
 const videosTab = document.getElementById('videos-tab')
 const libraryTab = document.getElementById('library-tab')
-const searchInput = document.getElementById('search')
-const searchKind = document.getElementById('search-kind')
 const filterList = document.getElementById('filter-list')
 const libraryList = document.getElementById('library-list')
 const statusElement = document.getElementById('status')
@@ -60,8 +58,6 @@ function setTab(tab){
   libraryTab.classList.toggle('active', tab === 'library')
   videosTab.setAttribute('aria-selected', String(tab === 'videos'))
   libraryTab.setAttribute('aria-selected', String(tab === 'library'))
-  searchKind.textContent = tab === 'videos' ? 'videos' : 'items'
-  searchInput.placeholder = tab === 'videos' ? 'Search saved videos' : 'Search saved items'
   createLabel.textContent = tab === 'videos' ? 'New custom channel' : 'New group'
   createInput.placeholder = tab === 'videos' ? 'Custom channel name' : 'Group name'
   createButton.textContent = tab === 'videos' ? 'Create channel' : 'Create group'
@@ -140,16 +136,11 @@ function addLongPressEditor(element, groupId){
 
 function renderItems(){
   const items = activeTab === 'videos' ? videoItems : libraryItems
-  const query = searchInput.value.trim().toLowerCase()
   const filtered = items.filter((item)=>{
     const matchesFilter = activeTab === 'videos'
       ? matchesVideoFilter(item)
       : matchesLibraryFilter(item)
-    if(!matchesFilter) return false
-    const metadata = activeTab === 'videos'
-      ? `${item.title || ''} ${item.url || ''} ${item.channelName || ''}`
-      : `${item.title || ''} ${item.url || ''}`
-    return !query || metadata.toLowerCase().includes(query)
+    return matchesFilter
   })
 
   libraryList.replaceChildren()
@@ -159,8 +150,8 @@ function renderItems(){
     empty.textContent = items.length
       ? 'No matching saved items.'
       : activeTab === 'videos'
-        ? 'No videos saved yet. Right-click a YouTube video and choose “Save video to Library”.'
-        : 'No items saved yet. Right-click a page, link, or PDF and choose “Save to Book”.'
+        ? 'No videos saved yet. Right-click a YouTube video and choose “Save to Library”.'
+          : 'No items saved yet. Right-click a page, link, or PDF and choose “Save to Library”.'
     libraryList.appendChild(empty)
     return
   }
@@ -369,7 +360,6 @@ function showError(error){
 
 videosTab.addEventListener('click', ()=>setTab('videos'))
 libraryTab.addEventListener('click', ()=>setTab('library'))
-searchInput.addEventListener('input', renderItems)
 createForm.addEventListener('submit', (event)=>{
   event.preventDefault()
   createFilter().catch(showError)
