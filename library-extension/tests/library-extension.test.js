@@ -5,6 +5,7 @@ const path = require('node:path')
 const vm = require('node:vm')
 
 const backgroundSource = fs.readFileSync(path.join(__dirname, '..', 'background.js'), 'utf8')
+const contentScriptSource = fs.readFileSync(path.join(__dirname, '..', 'contentScript.js'), 'utf8')
 const start = backgroundSource.indexOf('function upsertSavedLibraryItem')
 const end = backgroundSource.indexOf('async function saveLibraryItem', start)
 assert.notEqual(start, -1)
@@ -65,6 +66,49 @@ test('rebuildContextMenus creates one menu that automatically routes saved items
   assert.equal(menus[0].id, 'save-to-library')
   assert.equal(menus[0].title, 'Save to Library')
   assert.deepEqual(Array.from(menus[0].contexts), ['page', 'link', 'video'])
+})
+
+test('YouTube recommendation metadata reads the channel link from the video card', () => {
+  const titleNode = {textContent:'A recommended video title', getAttribute(){ return '' }}
+  const channelLink = {
+    href:'https://www.youtube.com/@creator',
+    textContent:'Creator Channel',
+    getAttribute(){ return '' }
+  }
+  let renderer
+  const videoLink = {
+    id:'video-title-link',
+    href:'https://www.youtube.com/watch?v=recommended123',
+    textContent:'A recommended video title',
+    getAttribute(){ return '' },
+    querySelector(){ return null },
+    closest(){ return renderer }
+  }
+  renderer = {
+    querySelector(selector){
+      return selector === '#video-title' ? titleNode : null
+    },
+    querySelectorAll(){
+      return [videoLink, channelLink]
+    }
+  }
+  const context = vm.createContext({
+    URL:require('node:url').URL,
+    location:{origin:'https://www.youtube.com'},
+    document:{
+      querySelectorAll(){
+        return [videoLink, channelLink]
+      }
+    },
+    chrome:{runtime:{onMessage:{addListener(){}}}}
+  })
+  vm.runInContext(contentScriptSource, context)
+
+  const metadata = context.getYouTubeVideoLinkMetadata(videoLink.href)
+
+  assert.equal(metadata.title, 'A recommended video title')
+  assert.equal(metadata.channelName, 'Creator Channel')
+  assert.equal(metadata.channelUrl, 'https://www.youtube.com/@creator')
 })
 
 test('saving a YouTube video keeps the page title and channel metadata', async () => {

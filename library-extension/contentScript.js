@@ -74,7 +74,7 @@ function getYouTubeVideoLinkMetadata(targetUrl){
   if(!link) return {}
 
   const renderer = link.closest(
-    'ytd-rich-item-renderer, ytd-compact-video-renderer, ytd-video-renderer, ytd-rich-grid-media, ytd-playlist-video-renderer'
+    'ytd-rich-item-renderer, ytd-compact-video-renderer, ytd-video-renderer, ytd-rich-grid-media, ytd-playlist-video-renderer, yt-lockup-view-model'
   )
   const titleNode = renderer?.querySelector('#video-title')
   const title = [
@@ -87,10 +87,29 @@ function getYouTubeVideoLinkMetadata(targetUrl){
     link.textContent
   ].map((candidate)=>typeof candidate === 'string' ? candidate.trim() : '')
     .find(isUsableYouTubeTitle) || ''
-  const channelLink = renderer?.querySelector(
-    '#channel-name a, ytd-channel-name a, a[href^="/@"], a[href^="/channel/"]'
-  )
-  const channelName = channelLink?.textContent?.trim() || ''
+  const channelLinks = renderer
+    ? Array.from(renderer.querySelectorAll('a[href]')).filter((candidate)=>{
+      try{
+        const path = new URL(candidate.href, location.origin).pathname
+        return /^\/(?:@[^/]+|channel\/[^/]+|user\/[^/]+|c\/[^/]+)/.test(path)
+      }catch(e){
+        return false
+      }
+    })
+    : []
+  const channelLink = channelLinks.find((candidate)=>{
+    return [candidate.textContent, candidate.getAttribute('title'), candidate.getAttribute('aria-label')]
+      .some((value)=>typeof value === 'string' && value.trim())
+  }) || channelLinks[0]
+  const channelName = [
+    channelLink?.textContent,
+    channelLink?.getAttribute('title'),
+    channelLink?.getAttribute('aria-label'),
+    renderer?.querySelector('#channel-name #text')?.textContent,
+    renderer?.querySelector('ytd-channel-name #text')?.textContent,
+    renderer?.querySelector('#byline-container #text')?.textContent
+  ].map((candidate)=>typeof candidate === 'string' ? candidate.trim() : '')
+    .find((candidate)=>candidate && !/^@?[\d,.\s]+$/.test(candidate)) || ''
   let channelUrl = ''
   try{
     channelUrl = channelLink ? new URL(channelLink.getAttribute('href'), location.origin).href : ''
