@@ -53,7 +53,8 @@ test('priority music favorites sort before regular favorites and other items', (
   const items = [
     {id:'regular-favorite', favorite:true},
     {id:'plain'},
-    {id:'priority-favorite', favorite:true, musicFavoriteGroup:2}
+    {id:'priority-favorite', favorite:true, musicFavoriteGroup:2},
+    {id:'stale-priority', favorite:false, musicFavoriteGroup:2}
   ]
 
   const sorted = context.sortMusicItemsByFavoriteGroup(items)
@@ -61,9 +62,10 @@ test('priority music favorites sort before regular favorites and other items', (
   assert.deepEqual(Array.from(sorted, (item)=>item.id), [
     'priority-favorite',
     'regular-favorite',
-    'plain'
+    'plain',
+    'stale-priority'
   ])
-  assert.deepEqual(items.map((item)=>item.id), ['regular-favorite', 'plain', 'priority-favorite'])
+  assert.deepEqual(items.map((item)=>item.id), ['regular-favorite', 'plain', 'priority-favorite', 'stale-priority'])
 })
 
 test('promoting a music item places it at the start of its favorite group', () => {
@@ -83,6 +85,27 @@ test('promoting a music item places it at the start of its favorite group', () =
     Array.from(context.sortMusicItemsByFavoriteGroup(moved), (item)=>item.id),
     ['priority-target', 'priority-existing', 'regular-first', 'plain']
   )
+})
+
+const toggleMusicPlayerFavoriteFunction = appSource.match(/function toggleMusicPlayerFavorite\(\)\{[\s\S]*?\n\}/)
+assert.ok(toggleMusicPlayerFavoriteFunction)
+
+test('unfavoriting a priority favorite removes its priority marker', () => {
+  const item = {id:'priority-item', favorite:true, musicFavoriteGroup:2}
+  const favoriteContext = vm.createContext({
+    items:[item],
+    musicPlayerItemId:item.id,
+    save:()=>{},
+    syncMusicPlayerFavoriteButton:()=>{},
+    render:()=>{}
+  })
+  vm.runInContext(toggleMusicPlayerFavoriteFunction[0], favoriteContext)
+
+  favoriteContext.toggleMusicPlayerFavorite()
+
+  assert.equal(item.favorite, false)
+  assert.equal(Object.prototype.hasOwnProperty.call(item, 'musicFavoriteGroup'), false)
+  assert.equal(context.getMusicFavoriteGroup(item), 0)
 })
 
 test('moving a queued music item changes its position by one place', () => {

@@ -6390,8 +6390,8 @@ function moveItemToTopWithinPageTab(list, itemId, pageId, tabId){
 }
 
 function getMusicFavoriteGroup(item){
-  if(item && item.musicFavoriteGroup === 2) return 2
-  return item && item.favorite === true ? 1 : 0
+  if(!item || item.favorite !== true) return 0
+  return item.musicFavoriteGroup === 2 ? 2 : 1
 }
 
 function sortMusicItemsByFavoriteGroup(list){
@@ -6450,7 +6450,7 @@ function handleDeleteButtonClick(){
   toggleDeleteMode()
 }
 
-function toggleFav(id){ const it = items.find(i=>i.id===id); if(!it) return; it.favorite=!it.favorite; save(); render() }
+function toggleFav(id){ const it = items.find(i=>i.id===id); if(!it) return; it.favorite=!it.favorite; delete it.musicFavoriteGroup; save(); render() }
 
 function parseMusicStartTime(value){
   const input = (value || '').trim()
@@ -6611,8 +6611,9 @@ function saveMusicItemSettings(){
   }
   item.startSeconds = startSeconds
   item.zones = zones
+  const wasFavorite = item.favorite === true
   item.favorite = musicFavoriteCheckboxEl.checked
-  if(!item.favorite) delete item.musicFavoriteGroup
+  if(!item.favorite || !wasFavorite) delete item.musicFavoriteGroup
   save()
   closeMusicItemDialog()
   render()
@@ -7250,8 +7251,7 @@ function toggleMusicPlayerFavorite(){
   const item = items.find((entry)=>entry.id===musicPlayerItemId)
   if(!item) return
   item.favorite = item.favorite !== true
-  if(!item.favorite) delete item.musicFavoriteGroup
-  else if(item.musicFavoriteGroup !== 2) delete item.musicFavoriteGroup
+  delete item.musicFavoriteGroup
   save()
   syncMusicPlayerFavoriteButton(item)
   render()
