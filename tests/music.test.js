@@ -6,7 +6,7 @@ const vm = require('node:vm')
 
 const appSource = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8')
 const start = appSource.indexOf('function moveItemToTopWithinPageTab')
-const end = appSource.indexOf('function promoteMusicItemToTop', start)
+const end = appSource.indexOf('function promoteMusicItemToFavoriteGroup', start)
 assert.notEqual(start, -1)
 assert.notEqual(end, -1)
 
@@ -47,6 +47,42 @@ test('moving an unknown item leaves the list unchanged', () => {
 
   assert.deepEqual(Array.from(moved, (item)=>item.id), ['existing'])
   assert.notEqual(moved, items)
+})
+
+test('priority music favorites sort before regular favorites and other items', () => {
+  const items = [
+    {id:'regular-favorite', favorite:true},
+    {id:'plain'},
+    {id:'priority-favorite', favorite:true, musicFavoriteGroup:2}
+  ]
+
+  const sorted = context.sortMusicItemsByFavoriteGroup(items)
+
+  assert.deepEqual(Array.from(sorted, (item)=>item.id), [
+    'priority-favorite',
+    'regular-favorite',
+    'plain'
+  ])
+  assert.deepEqual(items.map((item)=>item.id), ['regular-favorite', 'plain', 'priority-favorite'])
+})
+
+test('promoting a music item places it at the start of its favorite group', () => {
+  const items = [
+    {id:'regular-first', pageId:'music', tabId:'default', favorite:true},
+    {id:'plain', pageId:'music', tabId:'default'},
+    {id:'priority-existing', pageId:'music', tabId:'default', favorite:true, musicFavoriteGroup:2},
+    {id:'priority-target', pageId:'music', tabId:'default', favorite:false}
+  ]
+
+  const target = items.find((item)=>item.id==='priority-target')
+  target.favorite = true
+  target.musicFavoriteGroup = 2
+  const moved = context.moveMusicItemToTopOfFavoriteGroup(items, target.id, 'music', 'default', 2)
+
+  assert.deepEqual(
+    Array.from(context.sortMusicItemsByFavoriteGroup(moved), (item)=>item.id),
+    ['priority-target', 'priority-existing', 'regular-first', 'plain']
+  )
 })
 
 test('moving a queued music item changes its position by one place', () => {
@@ -149,6 +185,7 @@ test('Music tab title-filter info controls appear only in reorder mode', () => {
     : null
   let renderCount = 0
   let tabActivationCount = 0
+  let priorityFavoriteToggleCount = 0
   const tabContext = vm.createContext({
     document: {createElement:(tagName)=>new FakeElement(tagName)},
     sections,
@@ -173,9 +210,11 @@ test('Music tab title-filter info controls appear only in reorder mode', () => {
     titleFilterOverlayPageId:null,
     musicQueueMode:false,
     isMusicFavoriteModeEnabled:()=>false,
+    isMusicPriorityFavoriteModeEnabled:()=>false,
     getMusicQueueItems:()=>[],
     render:()=>{renderCount += 1},
     toggleMusicFavoriteMode:()=>{},
+    toggleMusicPriorityFavoriteMode:()=>{priorityFavoriteToggleCount += 1},
     toggleMusicQueueMode:()=>{},
     clearMusicQueue:()=>{},
     openCreateForm:()=>{},
@@ -193,6 +232,12 @@ test('Music tab title-filter info controls appear only in reorder mode', () => {
 
   const row = sections.children[0]
   const originalTabButton = normalTabWrap.children[0]
+  const priorityFavoriteToggle = row.children.find((child)=>child.textContent==='✦')
+  assert.ok(priorityFavoriteToggle)
+  assert.match(priorityFavoriteToggle.className, /music-priority-favorite-toggle/)
+  priorityFavoriteToggle.listeners.click()
+  assert.equal(priorityFavoriteToggleCount, 1)
+
   originalTabButton.longPressTriggered = true
   originalTabButton.triggerLongPress()
   const infoButton = normalTabWrap.children[1]

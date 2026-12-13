@@ -231,6 +231,7 @@ let musicZonePlaybackTimer = null
 const musicDurationLookups = new Set()
 const musicDurationPending = new Set()
 const musicFavoriteModeTabs = new Set()
+const musicPriorityFavoriteModeTabs = new Set()
 let musicTabReorderMode = false
 let items = load()
 let pages = loadPages()
@@ -5524,6 +5525,17 @@ function toggleMusicFavoriteMode(pageId, tabId){
   const key = getMusicFavoriteModeKey(pageId, tabId)
   if(musicFavoriteModeTabs.has(key)) musicFavoriteModeTabs.delete(key)
   else musicFavoriteModeTabs.add(key)
+  musicPriorityFavoriteModeTabs.delete(key)
+  render()
+}
+function isMusicPriorityFavoriteModeEnabled(pageId, tabId){
+  return musicPriorityFavoriteModeTabs.has(getMusicFavoriteModeKey(pageId, tabId))
+}
+function toggleMusicPriorityFavoriteMode(pageId, tabId){
+  const key = getMusicFavoriteModeKey(pageId, tabId)
+  if(musicPriorityFavoriteModeTabs.has(key)) musicPriorityFavoriteModeTabs.delete(key)
+  else musicPriorityFavoriteModeTabs.add(key)
+  musicFavoriteModeTabs.delete(key)
   render()
 }
 function addTabToPage(pageId, title){
@@ -6377,10 +6389,50 @@ function moveItemToTopWithinPageTab(list, itemId, pageId, tabId){
   return remaining
 }
 
-function promoteMusicItemToTop(item){
+function getMusicFavoriteGroup(item){
+  if(item && item.musicFavoriteGroup === 2) return 2
+  return item && item.favorite === true ? 1 : 0
+}
+
+function sortMusicItemsByFavoriteGroup(list){
+  const priorityFavorites = []
+  const favorites = []
+  const others = []
+  list.forEach((item)=>{
+    const group = getMusicFavoriteGroup(item)
+    if(group === 2) priorityFavorites.push(item)
+    else if(group === 1) favorites.push(item)
+    else others.push(item)
+  })
+  return [...priorityFavorites, ...favorites, ...others]
+}
+
+function moveMusicItemToTopOfFavoriteGroup(list, itemId, pageId, tabId, group){
+  const item = list.find((entry)=>entry.id===itemId)
+  if(!item) return list.slice()
+  const matchesTab = (entry)=>normalizePageId(entry.pageId)===normalizePageId(pageId)
+    && normalizeTabId(entry.tabId)===normalizeTabId(tabId)
+  const remaining = list.filter((entry)=>entry.id!==itemId)
+  let insertionIndex = remaining.findIndex((entry)=>matchesTab(entry) && getMusicFavoriteGroup(entry)===group)
+  if(insertionIndex < 0 && group === 2){
+    insertionIndex = remaining.findIndex((entry)=>matchesTab(entry))
+  }else if(insertionIndex < 0 && group === 1){
+    const priorityIndices = remaining
+      .map((entry, index)=>matchesTab(entry) && getMusicFavoriteGroup(entry)===2 ? index : -1)
+      .filter((index)=>index >= 0)
+    if(priorityIndices.length) insertionIndex = priorityIndices[priorityIndices.length - 1] + 1
+    else insertionIndex = remaining.findIndex((entry)=>matchesTab(entry))
+  }
+  remaining.splice(insertionIndex < 0 ? remaining.length : insertionIndex, 0, item)
+  return remaining
+}
+
+function promoteMusicItemToFavoriteGroup(item, group){
   if(!item) return
   item.favorite = true
-  items = moveItemToTopWithinPageTab(items, item.id, item.pageId, item.tabId)
+  if(group === 2) item.musicFavoriteGroup = 2
+  else delete item.musicFavoriteGroup
+  items = moveMusicItemToTopOfFavoriteGroup(items, item.id, item.pageId, item.tabId, group)
   save()
   renderPreservingSectionScroll()
 }
@@ -6560,6 +6612,7 @@ function saveMusicItemSettings(){
   item.startSeconds = startSeconds
   item.zones = zones
   item.favorite = musicFavoriteCheckboxEl.checked
+  if(!item.favorite) delete item.musicFavoriteGroup
   save()
   closeMusicItemDialog()
   render()
@@ -7197,6 +7250,8 @@ function toggleMusicPlayerFavorite(){
   const item = items.find((entry)=>entry.id===musicPlayerItemId)
   if(!item) return
   item.favorite = item.favorite !== true
+  if(!item.favorite) delete item.musicFavoriteGroup
+  else if(item.musicFavoriteGroup !== 2) delete item.musicFavoriteGroup
   save()
   syncMusicPlayerFavoriteButton(item)
   render()
@@ -7980,17 +8035,30 @@ function renderTabBar(pageId){
 
   if(isMusicPage(pid)){
     const favoriteModeEnabled = isMusicFavoriteModeEnabled(pid, activeTabId)
+    const priorityFavoriteModeEnabled = isMusicPriorityFavoriteModeEnabled(pid, activeTabId)
     const favoriteModeToggle = document.createElement('button')
     favoriteModeToggle.type = 'button'
     favoriteModeToggle.className = `main-tab title-filter-toggle${favoriteModeEnabled ? ' selected' : ''}`
     favoriteModeToggle.textContent = '★'
     favoriteModeToggle.title = favoriteModeEnabled
-      ? 'Favorite mode ON: right-click a video to move it to the top'
-      : 'Favorite mode: right-click a video to favorite it and move it to the top'
+      ? 'Favorite mode ON: right-click a video to move it to the top of regular favorites'
+      : 'Favorite mode: right-click a video to favorite it and move it to the top of regular favorites'
     favoriteModeToggle.setAttribute('aria-label', favoriteModeToggle.title)
     favoriteModeToggle.setAttribute('aria-pressed', String(favoriteModeEnabled))
     favoriteModeToggle.addEventListener('click', ()=>toggleMusicFavoriteMode(pid, activeTabId))
     row.appendChild(favoriteModeToggle)
+
+    const priorityFavoriteModeToggle = document.createElement('button')
+    priorityFavoriteModeToggle.type = 'button'
+    priorityFavoriteModeToggle.className = `main-tab title-filter-toggle music-priority-favorite-toggle${priorityFavoriteModeEnabled ? ' selected' : ''}`
+    priorityFavoriteModeToggle.textContent = '✦'
+    priorityFavoriteModeToggle.title = priorityFavoriteModeEnabled
+      ? 'Priority favorite mode ON: right-click a video to move it above regular favorites'
+      : 'Priority favorite mode: right-click a video to move it above regular favorites'
+    priorityFavoriteModeToggle.setAttribute('aria-label', priorityFavoriteModeToggle.title)
+    priorityFavoriteModeToggle.setAttribute('aria-pressed', String(priorityFavoriteModeEnabled))
+    priorityFavoriteModeToggle.addEventListener('click', ()=>toggleMusicPriorityFavoriteMode(pid, activeTabId))
+    row.appendChild(priorityFavoriteModeToggle)
 
     const queueToggle = document.createElement('button')
     queueToggle.type = 'button'
@@ -8227,7 +8295,7 @@ function render(){
       }
     }else if(list.length){
       const sortedList = isMusicPage(currentPageId)
-        ? list
+        ? sortMusicItemsByFavoriteGroup(list)
         : buildChronologicalListWithDividers(list, sortOrder, itemChronologyMs)
       renderSection('', sortedList)
     }else{
@@ -8521,6 +8589,7 @@ function renderSection(title, list, showHomeControls = false, hideGrid = false){
 
     if(isMusicPage(currentPageId)){
       const favoriteModeEnabled = isMusicFavoriteModeEnabled(currentPageId, getActiveTabId(currentPageId))
+      const priorityFavoriteModeEnabled = isMusicPriorityFavoriteModeEnabled(currentPageId, getActiveTabId(currentPageId))
       let rightPressTimer = null
       let rightPressHandled = false
       el.addEventListener('mousedown', (event)=>{
@@ -8528,7 +8597,7 @@ function renderSection(title, list, showHomeControls = false, hideGrid = false){
         suppressAudioMusicContextMenuUntil = Date.now() + 5000
         rightPressHandled = false
         if(musicQueueMode) return
-        if(favoriteModeEnabled){
+        if(favoriteModeEnabled || priorityFavoriteModeEnabled){
           rightPressHandled = true
           return
         }
@@ -8546,8 +8615,8 @@ function renderSection(title, list, showHomeControls = false, hideGrid = false){
           addMusicItemToQueue(it, 'saved')
           return
         }
-        if(favoriteModeEnabled && !editMode){
-          promoteMusicItemToTop(it)
+        if((favoriteModeEnabled || priorityFavoriteModeEnabled) && !editMode){
+          promoteMusicItemToFavoriteGroup(it, priorityFavoriteModeEnabled ? 2 : 1)
           return
         }
         if(!rightPressHandled && !editMode){

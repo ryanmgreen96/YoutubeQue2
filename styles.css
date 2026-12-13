@@ -400,6 +400,8 @@ body.pdf-mode .theme-switcher{max-width:calc(100% - 12px)}
 .main-tab.selected{background:color-mix(in srgb, var(--accent) 18%, transparent);border-color:color-mix(in srgb, var(--accent) 42%, transparent);color:#fff2d8}
 .main-tab.add-tab{width:26px;height:26px;padding:0;display:flex;align-items:center;justify-content:center;font-size:16px;color:#ffe2b7}
 .title-filter-toggle{width:24px;height:24px;min-width:24px;padding:0;display:flex;align-items:center;justify-content:center;border-radius:999px;font-size:13px;font-weight:700;color:var(--text-soft)}
+.music-priority-favorite-toggle{color:#c8b7ff;border-color:rgba(170,140,255,.32);background:rgba(130,100,220,.1)}
+.music-priority-favorite-toggle.selected{color:#f0e9ff;border-color:rgba(190,165,255,.72);background:rgba(130,100,220,.32)}
 .title-filter-overlay{position:fixed;inset:0;z-index:1700;display:flex;align-items:center;justify-content:center}
 .title-filter-overlay-backdrop{position:absolute;inset:0;background:rgba(2,6,14,0.58)}
 .title-filter-tools{position:relative;z-index:1;display:flex;flex-direction:column;gap:8px;margin:0;padding:10px;border:1px solid rgba(255,255,255,0.14);border-radius:12px;background:#0d1628;width:min(560px,92vw);box-shadow:0 20px 55px rgba(0,0,0,0.45)}
