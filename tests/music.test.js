@@ -49,7 +49,7 @@ test('moving an unknown item leaves the list unchanged', () => {
   assert.notEqual(moved, items)
 })
 
-test('priority music favorites sort before regular favorites and other items', () => {
+test('priority music favorites sort after regular favorites and before other items', () => {
   const items = [
     {id:'regular-favorite', favorite:true},
     {id:'plain'},
@@ -60,8 +60,8 @@ test('priority music favorites sort before regular favorites and other items', (
   const sorted = context.sortMusicItemsByFavoriteGroup(items)
 
   assert.deepEqual(Array.from(sorted, (item)=>item.id), [
-    'priority-favorite',
     'regular-favorite',
+    'priority-favorite',
     'plain',
     'stale-priority'
   ])
@@ -83,7 +83,7 @@ test('promoting a music item places it at the start of its favorite group', () =
 
   assert.deepEqual(
     Array.from(context.sortMusicItemsByFavoriteGroup(moved), (item)=>item.id),
-    ['priority-target', 'priority-existing', 'regular-first', 'plain']
+    ['regular-first', 'priority-target', 'priority-existing', 'plain']
   )
 })
 

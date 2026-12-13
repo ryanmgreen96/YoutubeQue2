@@ -6395,16 +6395,16 @@ function getMusicFavoriteGroup(item){
 }
 
 function sortMusicItemsByFavoriteGroup(list){
-  const priorityFavorites = []
   const favorites = []
+  const priorityFavorites = []
   const others = []
   list.forEach((item)=>{
     const group = getMusicFavoriteGroup(item)
-    if(group === 2) priorityFavorites.push(item)
-    else if(group === 1) favorites.push(item)
+    if(group === 1) favorites.push(item)
+    else if(group === 2) priorityFavorites.push(item)
     else others.push(item)
   })
-  return [...priorityFavorites, ...favorites, ...others]
+  return [...favorites, ...priorityFavorites, ...others]
 }
 
 function moveMusicItemToTopOfFavoriteGroup(list, itemId, pageId, tabId, group){
@@ -8053,8 +8053,8 @@ function renderTabBar(pageId){
     priorityFavoriteModeToggle.className = `main-tab title-filter-toggle music-priority-favorite-toggle${priorityFavoriteModeEnabled ? ' selected' : ''}`
     priorityFavoriteModeToggle.textContent = '✦'
     priorityFavoriteModeToggle.title = priorityFavoriteModeEnabled
-      ? 'Priority favorite mode ON: right-click a video to move it above regular favorites'
-      : 'Priority favorite mode: right-click a video to move it above regular favorites'
+      ? 'Priority favorite mode ON: right-click a video to move it after regular favorites'
+      : 'Priority favorite mode: right-click a video to move it after regular favorites'
     priorityFavoriteModeToggle.setAttribute('aria-label', priorityFavoriteModeToggle.title)
     priorityFavoriteModeToggle.setAttribute('aria-pressed', String(priorityFavoriteModeEnabled))
     priorityFavoriteModeToggle.addEventListener('click', ()=>toggleMusicPriorityFavoriteMode(pid, activeTabId))
