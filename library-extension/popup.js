@@ -22,6 +22,7 @@ const createForm = document.getElementById('create-form')
 const createLabel = document.getElementById('create-label')
 const createInput = document.getElementById('group-name')
 const createButton = document.getElementById('create-button')
+const saveCurrentTabButton = document.getElementById('save-current-tab')
 
 let activeTab = 'videos'
 let activeFilterId = 'all'
@@ -397,8 +398,36 @@ function showError(error){
   setStatus(error && error.message ? error.message : 'Could not update your Library.', true)
 }
 
+async function saveCurrentTab(){
+  saveCurrentTabButton.disabled = true
+  setStatus('Saving current tab...')
+  try{
+    const response = await chrome.runtime.sendMessage({type:'save-current-tab-to-library'})
+    if(!response || response.error || !response.saved){
+      throw new Error(response && response.error ? response.error : 'Could not save the current tab')
+    }
+    if(response.saved.kind === 'video'){
+      setTab('videos')
+      activeFilterId = response.saved.groupId || 'all'
+    }else{
+      setTab('library')
+      activeFilterId = 'all'
+    }
+    assignmentGroupId = ''
+    await loadLibrary()
+    setStatus(response.saved.channelName
+      ? `Saved to ${response.saved.channelName}.`
+      : 'Saved to Library.')
+  }catch(error){
+    showError(error)
+  }finally{
+    saveCurrentTabButton.disabled = false
+  }
+}
+
 videosTab.addEventListener('click', ()=>setTab('videos'))
 libraryTab.addEventListener('click', ()=>setTab('library'))
+saveCurrentTabButton.addEventListener('click', ()=>saveCurrentTab())
 createForm.addEventListener('submit', (event)=>{
   event.preventDefault()
   createFilter().catch(showError)

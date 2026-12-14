@@ -64,6 +64,16 @@ chrome.contextMenus.onClicked.addListener((info, tab)=>{
     .catch((error)=>console.error('Could not save item to Book', error))
 })
 
+if(chrome.runtime.onMessage){
+  chrome.runtime.onMessage.addListener((message, sender, sendResponse)=>{
+    if(!message || message.type !== 'save-current-tab-to-library') return
+    saveCurrentTabToLibrary().then((saved)=>sendResponse({saved})).catch((error)=>{
+      sendResponse({error:error && error.message ? error.message : 'Could not save the current tab'})
+    })
+    return true
+  })
+}
+
 async function saveCurrentTabToLibrary(tab, closeAfterSave=false){
   const activeTab = tab && typeof tab.url === 'string'
     ? tab
@@ -71,22 +81,37 @@ async function saveCurrentTabToLibrary(tab, closeAfterSave=false){
   if(!activeTab || typeof activeTab.url !== 'string'){
     throw new Error('Could not read the current tab')
   }
-  if(isYouTubeVideoUrl(activeTab.url)){
-    await saveCurrentVideo(activeTab)
+  const isVideo = isYouTubeVideoUrl(activeTab.url)
+  let saved
+  if(isVideo){
+    saved = await saveCurrentVideo(activeTab)
   }else{
-    await saveLibraryItem(activeTab.url, activeTab.title || '')
+    saved = await saveLibraryItem(activeTab.url, activeTab.title || '')
   }
   if(closeAfterSave){
     if(typeof activeTab.id !== 'number') throw new Error('Could not close the saved tab')
     await chrome.tabs.remove(activeTab.id)
   }
-  await showSavedFeedback()
+  await showSavedFeedback(isVideo ? saved : null)
+  if(isVideo){
+    return {
+      kind:'video',
+      title:saved.title,
+      channelId:saved.channelId,
+      groupId:saved.groupId,
+      channelName:saved.channelName
+    }
+  }
+  return {kind:'book', title:saved.item.title}
 }
 
-async function showSavedFeedback(){
+async function showSavedFeedback(saved){
   await chrome.action.setBadgeBackgroundColor({color:'#58a77d'})
   await chrome.action.setBadgeText({text:'✓'})
-  await chrome.action.setTitle({title:'Saved to Library'})
+  const title = saved && saved.channelName
+    ? `Saved to ${saved.channelName}`
+    : 'Saved to Library'
+  await chrome.action.setTitle({title})
 }
 
 async function getLibraryItemTitle(info, tab, url){
@@ -233,6 +258,7 @@ async function saveYouTubeVideo(rawUrl, metadata, fallbackTitle=''){
     [VIDEO_ITEMS_KEY]:updatedVideos.items,
     [VIDEO_CHANNELS_KEY]:updatedChannels
   })
+  return item
 }
 
 function normalizeYouTubeChannelUrl(rawUrl){

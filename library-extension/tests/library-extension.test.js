@@ -182,6 +182,72 @@ test('Ctrl-saving the active tab saves it before closing it', async () => {
   assert.equal(badgeEvents.some(([kind, value])=>kind === 'title' && value === 'Saved to Library'), true)
 })
 
+test('the popup save action saves the active YouTube video and returns its channel group', async () => {
+  const store = {}
+  const badgeEvents = []
+  let onRuntimeMessage
+  const context = vm.createContext({
+    URL:require('node:url').URL,
+    chrome:{
+      runtime:{
+        onInstalled:{addListener(){}},
+        onStartup:{addListener(){}},
+        onMessage:{addListener(callback){ onRuntimeMessage = callback }},
+        lastError:null
+      },
+      storage:{
+        onChanged:{addListener(){}},
+        local:{
+          async get(defaults){
+            return {...defaults, ...store}
+          },
+          async set(values){
+            Object.assign(store, values)
+          }
+        }
+      },
+      contextMenus:{onClicked:{addListener(){}}, removeAll(){}, create(){}},
+      tabs:{
+        async query(){
+          return [{
+            id:11,
+            url:'https://www.youtube.com/watch?v=oqPHvnsqAIE',
+            title:'Alexander Pope An Essay on Criticism - YouTube'
+          }]
+        },
+        sendMessage(tabId, message, callback){
+          callback({
+            title:'Alexander Pope An Essay on Criticism',
+            channelName:'Dr Octavia Cox',
+            channelUrl:'https://www.youtube.com/@DrOctaviaCox'
+          })
+        }
+      },
+      action:{
+        async setBadgeBackgroundColor(options){ badgeEvents.push(['color', options.color]) },
+        async setBadgeText(options){ badgeEvents.push(['badge', options.text]) },
+        async setTitle(options){ badgeEvents.push(['title', options.title]) }
+      }
+    }
+  })
+  vm.runInContext(backgroundSource, context)
+
+  const response = await new Promise((resolve)=>{
+    const keepAlive = onRuntimeMessage(
+      {type:'save-current-tab-to-library'},
+      {},
+      resolve
+    )
+    assert.equal(keepAlive, true)
+  })
+
+  assert.equal(response.saved.kind, 'video')
+  assert.equal(response.saved.channelName, 'Dr Octavia Cox')
+  assert.equal(response.saved.groupId, 'https://www.youtube.com/@DrOctaviaCox')
+  assert.equal(store.ytLibraryVideos_v1[0].videoId, 'oqPHvnsqAIE')
+  assert.equal(badgeEvents.some(([kind, value])=>kind === 'title' && value === 'Saved to Dr Octavia Cox'), true)
+})
+
 test('grouped videos leave All videos and their source channel, but remain selectable during assignment', async () => {
   const popupSource = fs.readFileSync(path.join(__dirname, '..', 'popup.js'), 'utf8')
   const filterStart = popupSource.indexOf('function matchesVideoFilter')
