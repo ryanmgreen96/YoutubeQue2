@@ -68,6 +68,20 @@ test('priority music favorites sort after regular favorites and before other ite
   assert.deepEqual(items.map((item)=>item.id), ['regular-favorite', 'plain', 'priority-favorite', 'stale-priority'])
 })
 
+test('priority favorite group boundaries mark only the first and last items', () => {
+  const items = [
+    {id:'regular', favorite:true},
+    {id:'priority-first', favorite:true, musicFavoriteGroup:2},
+    {id:'priority-last', favorite:true, musicFavoriteGroup:2},
+    {id:'plain'}
+  ]
+
+  assert.deepEqual({...context.getMusicFavoriteBoundary(items, 0)}, {start:false, end:false})
+  assert.deepEqual({...context.getMusicFavoriteBoundary(items, 1)}, {start:true, end:false})
+  assert.deepEqual({...context.getMusicFavoriteBoundary(items, 2)}, {start:false, end:true})
+  assert.deepEqual({...context.getMusicFavoriteBoundary([{favorite:true, musicFavoriteGroup:2}], 0)}, {start:true, end:true})
+})
+
 test('promoting a music item places it at the start of its favorite group', () => {
   const items = [
     {id:'regular-first', pageId:'music', tabId:'default', favorite:true},

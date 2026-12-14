@@ -6394,6 +6394,14 @@ function getMusicFavoriteGroup(item){
   return item.musicFavoriteGroup === 2 ? 2 : 1
 }
 
+function getMusicFavoriteBoundary(list, index){
+  if(getMusicFavoriteGroup(list[index]) !== 2) return {start:false, end:false}
+  return {
+    start:index === 0 || getMusicFavoriteGroup(list[index - 1]) !== 2,
+    end:index === list.length - 1 || getMusicFavoriteGroup(list[index + 1]) !== 2
+  }
+}
+
 function sortMusicItemsByFavoriteGroup(list){
   const favorites = []
   const priorityFavorites = []
@@ -8473,7 +8481,7 @@ function renderSection(title, list, showHomeControls = false, hideGrid = false){
   }
   const g = document.createElement('div'); g.className=`grid${currentPageId!=='home' && !isMusicPage(currentPageId) && areTabThumbnailsHidden(currentPageId, getActiveTabId(currentPageId)) ? ' thumbnails-hidden' : ''}`
   const musicDurationItems = []
-  list.forEach(it=>{
+  list.forEach((it, index)=>{
     if(isDividerItem(it)){
       const dividerItem = document.createElement('div')
       dividerItem.className = 'queue-divider-item'
@@ -8498,6 +8506,9 @@ function renderSection(title, list, showHomeControls = false, hideGrid = false){
       img.style.display = ''
       img.src = it.videoId ? makeThumbUrl(it.videoId) : ''
       if(isMusicPage(currentPageId)){
+        const boundary = getMusicFavoriteBoundary(list, index)
+        el.classList.toggle('music-priority-favorite-start', boundary.start)
+        el.classList.toggle('music-priority-favorite-end', boundary.end)
         const thumbWrap = document.createElement('div')
         thumbWrap.className = 'music-thumb-wrap'
         el.insertBefore(thumbWrap, img)

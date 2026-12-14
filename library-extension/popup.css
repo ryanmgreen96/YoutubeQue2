@@ -111,6 +111,12 @@ body {
   color: #ffe2b0;
 }
 
+.filter-button.assigning {
+  border-color: #a88cff;
+  box-shadow: inset 2px 0 #a88cff;
+  color: #e4d8ff;
+}
+
 .create-form {
   display: flex;
   flex: 0 0 auto;
@@ -233,68 +239,4 @@ body {
   font-size: 12px;
   line-height: 1.5;
   text-align: center;
-}
-
-.group-editor {
-  position: absolute;
-  z-index: 1;
-  inset: 0;
-  display: flex;
-  flex-direction: column;
-  padding: 14px;
-  border: 1px solid rgba(215, 176, 110, .45);
-  border-radius: 8px;
-  background: #1d2b39;
-  box-shadow: 0 8px 28px rgba(0, 0, 0, .35);
-}
-
-.group-editor[hidden] {
-  display: none;
-}
-
-.group-editor h2 {
-  margin: 0;
-  color: #ffe2b0;
-  font-size: 14px;
-}
-
-.group-editor p {
-  margin: 6px 0 10px;
-  color: #aebdd0;
-  font-size: 11px;
-}
-
-.editor-channels {
-  flex: 1;
-  overflow-y: auto;
-}
-
-.editor-channel {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 7px 2px;
-  color: #e8f0fa;
-  font-size: 12px;
-}
-
-.editor-channel input {
-  accent-color: #d7b06e;
-}
-
-.editor-empty {
-  color: #aebdd0;
-  font-size: 12px;
-}
-
-.editor-actions {
-  display: flex;
-  gap: 7px;
-  padding-top: 10px;
-}
-
-.editor-actions .secondary-button {
-  border: 1px solid rgba(255, 255, 255, .15);
-  background: transparent;
-  color: #cbd9e8;
 }

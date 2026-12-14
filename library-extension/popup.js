@@ -20,18 +20,15 @@ const createForm = document.getElementById('create-form')
 const createLabel = document.getElementById('create-label')
 const createInput = document.getElementById('group-name')
 const createButton = document.getElementById('create-button')
-const groupEditor = document.getElementById('group-editor')
-const editorTitle = document.getElementById('editor-title')
-const editorChannels = document.getElementById('editor-channels')
 
 let activeTab = 'videos'
 let activeFilterId = 'all'
+let assignmentGroupId = ''
 let libraryItems = []
 let libraryGroups = []
 let videoItems = []
 let videoChannels = []
 let ignoredChannelIds = []
-let editingGroupId = ''
 let holdTriggered = false
 
 function setStatus(message, isError=false){
@@ -54,6 +51,7 @@ function getDomain(url){
 function setTab(tab){
   activeTab = tab
   activeFilterId = 'all'
+  assignmentGroupId = ''
   videosTab.classList.toggle('active', tab === 'videos')
   libraryTab.classList.toggle('active', tab === 'library')
   videosTab.setAttribute('aria-selected', String(tab === 'videos'))
@@ -61,7 +59,6 @@ function setTab(tab){
   createLabel.textContent = tab === 'videos' ? 'New custom channel' : 'New group'
   createInput.placeholder = tab === 'videos' ? 'Custom channel name' : 'Group name'
   createButton.textContent = tab === 'videos' ? 'Create channel' : 'Create group'
-  groupEditor.hidden = true
   render()
 }
 
@@ -92,8 +89,11 @@ function renderFilters(){
     row.type = 'button'
     row.className = 'filter-button'
     row.classList.toggle('selected', activeFilterId === filter.id)
+    row.classList.toggle('assigning', assignmentGroupId === filter.id)
     row.textContent = filter.name || 'Unnamed'
-    row.title = filter.id === 'all' ? filter.name : `${filter.name} — right-click to remove`
+    row.title = filter.id === 'all' || filter.id === 'uncategorized' || filter.id === 'ungrouped'
+      ? filter.name
+      : `${filter.name} — right-click to add items; hold to delete`
     row.addEventListener('click', ()=>{
       if(holdTriggered){
         holdTriggered = false
@@ -105,27 +105,33 @@ function renderFilters(){
     if(filter.id !== 'all' && filter.id !== 'uncategorized' && filter.id !== 'ungrouped'){
       row.addEventListener('contextmenu', (event)=>{
         event.preventDefault()
-        if(activeTab === 'videos'){
-          removeVideoChannel(filter.id).catch(showError)
+        assignmentGroupId = assignmentGroupId === filter.id ? '' : filter.id
+        if(assignmentGroupId){
+          activeFilterId = 'all'
+          setStatus(`Select items to add to “${filter.name}”. Right-click the group again to finish.`)
         }else{
-          removeLibraryGroup(filter.id).catch(showError)
+          setStatus('Group selection finished.')
         }
+        render()
       })
-    }
-    if(activeTab === 'videos' && filter.kind === 'custom'){
-      addLongPressEditor(row, filter.id)
+      addLongPressDelete(row, filter)
     }
     filterList.appendChild(row)
   })
 }
 
-function addLongPressEditor(element, groupId){
+function addLongPressDelete(element, filter){
   let timer = 0
-  element.addEventListener('pointerdown', ()=>{
+  element.addEventListener('pointerdown', (event)=>{
+    if(event.button !== 0) return
     holdTriggered = false
     timer = window.setTimeout(()=>{
       holdTriggered = true
-      showGroupEditor(groupId)
+      const confirmed = window.confirm(`Delete “${filter.name}” and remove it from its items?`)
+      if(confirmed){
+        const remove = activeTab === 'videos' ? removeVideoChannel : removeLibraryGroup
+        remove(filter.id).catch(showError)
+      }
       window.setTimeout(()=>{ holdTriggered = false }, 1000)
     }, 650)
   })
@@ -151,7 +157,7 @@ function renderItems(){
       ? 'No matching saved items.'
       : activeTab === 'videos'
         ? 'No videos saved yet. Right-click a YouTube video and choose “Save to Library”.'
-          : 'No items saved yet. Right-click a page, link, or PDF and choose “Save to Library”.'
+            : 'No items saved yet. Right-click a page, link, or PDF and choose “Save to Library”.'
     libraryList.appendChild(empty)
     return
   }
@@ -165,6 +171,11 @@ function renderItems(){
     link.target = '_blank'
     link.rel = 'noopener noreferrer'
     link.title = item.url
+    link.addEventListener('click', (event)=>{
+      if(!assignmentGroupId) return
+      event.preventDefault()
+      assignItemToGroup(item).catch(showError)
+    })
 
     const title = document.createElement('span')
     title.className = 'item-title'
@@ -191,8 +202,9 @@ function renderItems(){
 }
 
 function matchesVideoFilter(item){
-  if(activeFilterId === 'all') return true
-  if(activeFilterId === 'uncategorized') return !item.channelId || item.channelId === 'uncategorized'
+  if(activeFilterId === 'all') return !item.groupId || Boolean(assignmentGroupId)
+  if(activeFilterId === 'uncategorized') return !item.groupId && (!item.channelId || item.channelId === 'uncategorized')
+  if(item.groupId) return item.groupId === activeFilterId
   const channel = videoChannels.find((candidate)=>candidate && candidate.id === activeFilterId)
   if(!channel) return false
   return matchesVideoChannel(channel, item, new Set())
@@ -201,7 +213,7 @@ function matchesVideoFilter(item){
 function matchesVideoChannel(channel, item, visited){
   if(visited.has(channel.id)) return false
   if(channel.kind !== 'custom'){
-    return item.channelId === channel.id || item.sourceChannelId === channel.id
+    return item.channelId === channel.id
   }
   const nextVisited = new Set(visited)
   nextVisited.add(channel.id)
@@ -210,12 +222,12 @@ function matchesVideoChannel(channel, item, visited){
     const member = videoChannels.find((candidate)=>candidate && candidate.id === memberId)
     return member
       ? matchesVideoChannel(member, item, nextVisited)
-      : item.channelId === memberId || item.sourceChannelId === memberId
+      : item.channelId === memberId
   })
 }
 
 function matchesLibraryFilter(item){
-  if(activeFilterId === 'all') return true
+  if(activeFilterId === 'all') return !item.groupId || Boolean(assignmentGroupId)
   if(activeFilterId === 'ungrouped') return !item.groupId
   return item.groupId === activeFilterId
 }
@@ -226,6 +238,10 @@ function renderData(result){
   videoItems = Array.isArray(result[VIDEO_ITEMS_KEY]) ? result[VIDEO_ITEMS_KEY].filter((item)=>item && typeof item.url === 'string') : []
   videoChannels = Array.isArray(result[VIDEO_CHANNELS_KEY]) ? result[VIDEO_CHANNELS_KEY] : []
   ignoredChannelIds = Array.isArray(result[IGNORED_CHANNELS_KEY]) ? result[IGNORED_CHANNELS_KEY] : []
+  const assignmentGroups = activeTab === 'videos' ? videoChannels : libraryGroups
+  if(assignmentGroupId && !assignmentGroups.some((group)=>group && group.id === assignmentGroupId)){
+    assignmentGroupId = ''
+  }
   render()
 }
 
@@ -243,56 +259,17 @@ async function createFilter(){
   if(activeTab === 'videos'){
     const group = {id:`custom:${uid()}`, name, kind:'custom', memberIds:[]}
     await chrome.storage.local.set({[VIDEO_CHANNELS_KEY]:[...videoChannels, group]})
-    activeFilterId = group.id
-    setStatus(`Created custom channel “${name}”. Hold it to collect channels.`)
+    activeFilterId = 'all'
+    assignmentGroupId = group.id
+    setStatus(`Created custom channel “${name}”. Select videos to add; right-click the group to finish.`)
   }else{
     const group = {id:uid(), name}
     await chrome.storage.local.set({[LIBRARY_GROUPS_KEY]:[...libraryGroups, group]})
-    activeFilterId = group.id
-    setStatus(`Created Book group “${name}”.`)
+    activeFilterId = 'all'
+    assignmentGroupId = group.id
+    setStatus(`Created Book group “${name}”. Select items to add; right-click the group to finish.`)
   }
   createInput.value = ''
-  await loadLibrary()
-}
-
-function showGroupEditor(groupId){
-  const group = videoChannels.find((channel)=>channel && channel.id === groupId && channel.kind === 'custom')
-  if(!group) return
-  editingGroupId = groupId
-  editorTitle.textContent = `Channels in ${group.name}`
-  editorChannels.replaceChildren()
-  const sourceChannels = videoChannels.filter((channel)=>channel && channel.id !== group.id)
-  if(!sourceChannels.length){
-    const note = document.createElement('p')
-    note.className = 'editor-empty'
-    note.textContent = 'Save a video from a channel first, then hold this custom channel to add it.'
-    editorChannels.appendChild(note)
-  }
-  sourceChannels.forEach((channel)=>{
-    const label = document.createElement('label')
-    label.className = 'editor-channel'
-    const checkbox = document.createElement('input')
-    checkbox.type = 'checkbox'
-    checkbox.value = channel.id
-    checkbox.checked = Array.isArray(group.memberIds) && group.memberIds.includes(channel.id)
-    const name = document.createElement('span')
-    name.textContent = channel.name || 'YouTube channel'
-    label.append(checkbox, name)
-    editorChannels.appendChild(label)
-  })
-  groupEditor.hidden = false
-}
-
-async function saveGroupMembers(){
-  const groupIndex = videoChannels.findIndex((channel)=>channel && channel.id === editingGroupId)
-  if(groupIndex < 0) return
-  const memberIds = Array.from(editorChannels.querySelectorAll('input[type="checkbox"]:checked'))
-    .map((checkbox)=>checkbox.value)
-  const next = videoChannels.slice()
-  next[groupIndex] = {...next[groupIndex], memberIds}
-  await chrome.storage.local.set({[VIDEO_CHANNELS_KEY]:next})
-  groupEditor.hidden = true
-  setStatus('Custom channel membership updated.')
   await loadLibrary()
 }
 
@@ -308,12 +285,18 @@ async function removeVideoChannel(channelId){
       .map((item)=>item && item.kind === 'custom'
         ? {...item, memberIds:(Array.isArray(item.memberIds) ? item.memberIds : []).filter((id)=>id !== channelId)}
         : item)
+    nextVideos = videoItems.map((item)=>item.groupId === channelId
+      ? {...item, groupId:''}
+      : item)
   }else{
     nextChannels = videoChannels.filter((item)=>item.id !== channelId)
     nextIgnored = Array.from(new Set([...ignoredChannelIds, channelId]))
-    nextVideos = videoItems.map((item)=>item.channelId === channelId
-      ? {...item, channelId:'uncategorized'}
-      : item)
+    nextVideos = videoItems.map((item)=>{
+      if(item.channelId === channelId){
+        return {...item, channelId:'uncategorized', groupId:item.groupId === channelId ? '' : item.groupId}
+      }
+      return item.groupId === channelId ? {...item, groupId:''} : item
+    })
     nextChannels = nextChannels.map((item)=>item && item.kind === 'custom'
       ? {...item, memberIds:(Array.isArray(item.memberIds) ? item.memberIds : []).filter((id)=>id !== channelId)}
       : item)
@@ -324,9 +307,11 @@ async function removeVideoChannel(channelId){
     [IGNORED_CHANNELS_KEY]:nextIgnored
   })
   activeFilterId = 'all'
+  if(assignmentGroupId === channelId) assignmentGroupId = ''
   setStatus(channel.kind === 'custom'
     ? `Removed custom channel “${channel.name}”.`
     : `Removed “${channel.name}”; its videos are now Uncategorized.`)
+  await loadLibrary()
 }
 
 async function removeLibraryGroup(groupId){
@@ -337,7 +322,44 @@ async function removeLibraryGroup(groupId){
     [LIBRARY_ITEMS_KEY]:libraryItems.map((item)=>item.groupId === groupId ? {...item, groupId:''} : item)
   })
   activeFilterId = 'all'
+  if(assignmentGroupId === groupId) assignmentGroupId = ''
   setStatus(`Removed group “${group.name}”; its items are now Ungrouped.`)
+  await loadLibrary()
+}
+
+function assignVideoToChannel(item, channel){
+  return {...item, groupId:channel.id}
+}
+
+async function assignItemToGroup(item){
+  if(activeTab === 'videos'){
+    const channel = videoChannels.find((candidate)=>candidate && candidate.id === assignmentGroupId)
+    if(!channel) throw new Error('The selected video channel no longer exists')
+    if(item.groupId === channel.id){
+      setStatus(`“${item.title || 'Video'}” is already in “${channel.name}”.`)
+      return
+    }
+    const next = videoItems.map((candidate)=>candidate.id === item.id ? assignVideoToChannel(candidate, channel) : candidate)
+    await chrome.storage.local.set({[VIDEO_ITEMS_KEY]:next})
+    videoItems = next
+  }else{
+    const group = libraryGroups.find((candidate)=>candidate && candidate.id === assignmentGroupId)
+    if(!group) throw new Error('The selected Book group no longer exists')
+    if(item.groupId === group.id){
+      setStatus(`“${item.title || 'Item'}” is already in “${group.name}”.`)
+      return
+    }
+    const next = libraryItems.map((candidate)=>candidate.id === item.id
+      ? {...candidate, groupId:group.id}
+      : candidate)
+    await chrome.storage.local.set({[LIBRARY_ITEMS_KEY]:next})
+    libraryItems = next
+  }
+  renderItems()
+  const group = activeTab === 'videos'
+    ? videoChannels.find((candidate)=>candidate && candidate.id === assignmentGroupId)
+    : libraryGroups.find((candidate)=>candidate && candidate.id === assignmentGroupId)
+  setStatus(`Added “${item.title || 'Item'}” to “${group ? group.name : 'group'}”.`)
 }
 
 async function removeSavedItem(id, isVideo){
@@ -364,8 +386,6 @@ createForm.addEventListener('submit', (event)=>{
   event.preventDefault()
   createFilter().catch(showError)
 })
-document.getElementById('editor-save').addEventListener('click', ()=>saveGroupMembers().catch(showError))
-document.getElementById('editor-cancel').addEventListener('click', ()=>{ groupEditor.hidden = true })
 
 chrome.storage.onChanged.addListener((changes, area)=>{
   if(area === 'local' && Object.keys(DEFAULTS).some((key)=>changes[key])){

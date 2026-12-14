@@ -446,6 +446,8 @@ body.pdf-mode .theme-switcher{max-width:calc(100% - 12px)}
 .delete-mode-btn.selected{background:#d58172;color:#1a0f0d;border-color:#d58172}
 .grid{display:grid;grid-template-columns:repeat(6,1fr);gap:var(--gap)}
 .item{position:relative;background:var(--card);border-radius:6px;overflow:hidden;cursor:pointer;display:flex;flex-direction:column}
+.item.music-priority-favorite-start{border-top:1px solid #a88cff}
+.item.music-priority-favorite-end{border-bottom:1px solid #a88cff}
 .item.library-item{min-height:0;justify-content:center}
 .item.library-item .meta{padding:10px}
 .item.library-item .title{min-height:0;max-height:none;-webkit-line-clamp:unset;display:block}

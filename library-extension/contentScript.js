@@ -33,17 +33,23 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse)=>{
   const title = titleCandidates
     .map((candidate)=>typeof candidate === 'string' ? candidate.replace(/\s+-\s+YouTube$/, '').trim() : '')
     .find((candidate)=>candidate && !/^(?:watch|youtube|youtube video)$/i.test(candidate)) || ''
-  const channelLink = document.querySelector('ytd-watch-metadata #channel-name a')
-    || document.querySelector('ytd-channel-name a')
-  const channelName = channelLink?.textContent?.trim()
+  const channelLink = [
+    'ytd-watch-metadata #owner #channel-name a',
+    'ytd-watch-metadata #channel-name a',
+    'ytd-video-owner-renderer #channel-name a',
+    'ytd-channel-name a',
+    '#owner #channel-name a'
+  ].map((selector)=>document.querySelector(selector)).find(Boolean)
+  let channelName = channelLink?.textContent?.trim()
+    || channelLink?.getAttribute('title')?.trim()
+    || channelLink?.getAttribute('aria-label')?.trim()
     || document.querySelector('ytd-watch-metadata #channel-name #text')?.textContent?.trim()
+    || document.querySelector('yt-formatted-string#text.ytd-channel-name')?.textContent?.trim()
     || ''
-  const channelHref = channelLink?.getAttribute('href') || ''
-  let channelUrl = ''
-  try{
-    channelUrl = channelHref ? new URL(channelHref, location.origin).href : ''
-  }catch(e){
-    channelUrl = ''
+  const channelHref = channelLink?.getAttribute('href') || channelLink?.href || ''
+  const channelUrl = channelHref ? getYouTubeChannelUrl(channelHref) : ''
+  if(!channelName && channelUrl){
+    channelName = new URL(channelUrl).pathname.split('/').pop() || 'YouTube channel'
   }
   sendResponse({title, channelName, channelUrl})
   return true
@@ -52,13 +58,15 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse)=>{
 function getYouTubeVideoLinkMetadata(targetUrl){
   let target
   try{
-    target = new URL(targetUrl).href
+    target = new URL(targetUrl)
   }catch(e){
     return {}
   }
+  const targetVideoId = getYouTubeVideoId(target)
+  if(!targetVideoId) return {}
   const links = Array.from(document.querySelectorAll('a[href]')).filter((candidate)=>{
     try{
-      return new URL(candidate.href).href === target
+      return getYouTubeVideoId(new URL(candidate.href || candidate.getAttribute('href'), location.origin)) === targetVideoId
     }catch(e){
       return false
     }
@@ -74,9 +82,14 @@ function getYouTubeVideoLinkMetadata(targetUrl){
   if(!link) return {}
 
   const renderer = link.closest(
-    'ytd-rich-item-renderer, ytd-compact-video-renderer, ytd-video-renderer, ytd-rich-grid-media, ytd-playlist-video-renderer, yt-lockup-view-model'
+    'ytd-rich-item-renderer, ytd-compact-video-renderer, ytd-video-renderer, ytd-rich-grid-media, ytd-playlist-video-renderer, ytd-grid-video-renderer, yt-lockup-view-model, ytd-reel-item-renderer'
   )
-  const titleNode = renderer?.querySelector('#video-title')
+  const titleNode = renderer && [
+    '#video-title',
+    'a#video-title-link',
+    'yt-formatted-string#video-title',
+    'yt-lockup-metadata-view-model h3'
+  ].map((selector)=>renderer.querySelector(selector)).find(Boolean)
   const title = [
     titleNode?.textContent,
     titleNode?.getAttribute('title'),
@@ -90,8 +103,7 @@ function getYouTubeVideoLinkMetadata(targetUrl){
   const channelLinks = renderer
     ? Array.from(renderer.querySelectorAll('a[href]')).filter((candidate)=>{
       try{
-        const path = new URL(candidate.href, location.origin).pathname
-        return /^\/(?:@[^/]+|channel\/[^/]+|user\/[^/]+|c\/[^/]+)/.test(path)
+        return isYouTubeChannelUrl(new URL(candidate.href || candidate.getAttribute('href'), location.origin))
       }catch(e){
         return false
       }
@@ -101,7 +113,7 @@ function getYouTubeVideoLinkMetadata(targetUrl){
     return [candidate.textContent, candidate.getAttribute('title'), candidate.getAttribute('aria-label')]
       .some((value)=>typeof value === 'string' && value.trim())
   }) || channelLinks[0]
-  const channelName = [
+  let channelName = [
     channelLink?.textContent,
     channelLink?.getAttribute('title'),
     channelLink?.getAttribute('aria-label'),
@@ -110,13 +122,41 @@ function getYouTubeVideoLinkMetadata(targetUrl){
     renderer?.querySelector('#byline-container #text')?.textContent
   ].map((candidate)=>typeof candidate === 'string' ? candidate.trim() : '')
     .find((candidate)=>candidate && !/^@?[\d,.\s]+$/.test(candidate)) || ''
-  let channelUrl = ''
-  try{
-    channelUrl = channelLink ? new URL(channelLink.getAttribute('href'), location.origin).href : ''
-  }catch(e){
-    channelUrl = ''
+  const channelUrl = channelLink
+    ? getYouTubeChannelUrl(channelLink.getAttribute('href') || channelLink.href)
+    : ''
+  if(!channelName && channelUrl){
+    channelName = new URL(channelUrl).pathname.split('/').pop() || 'YouTube channel'
   }
   return {title, channelName, channelUrl}
+}
+
+function getYouTubeVideoId(url){
+  if(!['youtube.com', 'www.youtube.com', 'youtu.be'].includes(url.hostname)) return ''
+  if(url.hostname === 'youtu.be'){
+    return url.pathname.split('/').filter(Boolean)[0] || ''
+  }
+  if(url.pathname === '/watch'){
+    return url.searchParams.get('v') || ''
+  }
+  const match = url.pathname.match(/^\/(?:shorts|embed)\/([^/?]+)/)
+  return match ? match[1] : ''
+}
+
+function isYouTubeChannelUrl(url){
+  return ['youtube.com', 'www.youtube.com'].includes(url.hostname)
+    && /^(?:\/@[^/]+|\/channel\/[^/]+|\/user\/[^/]+|\/c\/[^/]+|\/browse\/UC[^/]+)/.test(url.pathname)
+}
+
+function getYouTubeChannelUrl(rawUrl){
+  try{
+    const url = new URL(rawUrl, location.origin)
+    if(!isYouTubeChannelUrl(url)) return ''
+    const path = url.pathname.match(/^\/(@[^/]+|channel\/[^/]+|user\/[^/]+|c\/[^/]+|browse\/UC[^/]+)/)?.[1]
+    return path ? `https://www.youtube.com/${path}` : ''
+  }catch(e){
+    return ''
+  }
 }
 
 function isUsableYouTubeTitle(title){

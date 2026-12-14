@@ -42,7 +42,7 @@ test('upsertSavedLibraryItem updates duplicates without changing their identity 
   assert.equal(result.items[1].id, 'other')
 })
 
-test('rebuildContextMenus creates one menu that automatically routes saved items', () => {
+test('rebuildContextMenus creates page and extension-icon save actions', () => {
   const menus = []
   const context = vm.createContext({
     chrome:{
@@ -62,23 +62,27 @@ test('rebuildContextMenus creates one menu that automatically routes saved items
 
   context.rebuildContextMenus()
 
-  assert.equal(menus.length, 1)
+  assert.equal(menus.length, 3)
   assert.equal(menus[0].id, 'save-to-library')
   assert.equal(menus[0].title, 'Save to Library')
   assert.deepEqual(Array.from(menus[0].contexts), ['page', 'link', 'video'])
+  assert.equal(menus[1].id, 'save-current-tab')
+  assert.deepEqual(Array.from(menus[1].contexts), ['action'])
+  assert.equal(menus[2].id, 'save-and-close-current-tab')
+  assert.deepEqual(Array.from(menus[2].contexts), ['action'])
 })
 
 test('YouTube recommendation metadata reads the channel link from the video card', () => {
   const titleNode = {textContent:'A recommended video title', getAttribute(){ return '' }}
   const channelLink = {
-    href:'https://www.youtube.com/@creator',
+    href:'https://www.youtube.com/@creator/videos?feature=shared',
     textContent:'Creator Channel',
     getAttribute(){ return '' }
   }
   let renderer
   const videoLink = {
     id:'video-title-link',
-    href:'https://www.youtube.com/watch?v=recommended123',
+    href:'https://www.youtube.com/watch?v=recommended123&pp=sidebar',
     textContent:'A recommended video title',
     getAttribute(){ return '' },
     querySelector(){ return null },
@@ -104,11 +108,118 @@ test('YouTube recommendation metadata reads the channel link from the video card
   })
   vm.runInContext(contentScriptSource, context)
 
-  const metadata = context.getYouTubeVideoLinkMetadata(videoLink.href)
+  const metadata = context.getYouTubeVideoLinkMetadata('https://www.youtube.com/watch?v=recommended123')
 
   assert.equal(metadata.title, 'A recommended video title')
   assert.equal(metadata.channelName, 'Creator Channel')
   assert.equal(metadata.channelUrl, 'https://www.youtube.com/@creator')
+})
+
+test('Ctrl-saving the active tab saves it before closing it', async () => {
+  const store = {}
+  const closedTabs = []
+  let onContextMenuClick
+  const context = vm.createContext({
+    URL:require('node:url').URL,
+    chrome:{
+      runtime:{
+        onInstalled:{addListener(){}},
+        onStartup:{addListener(){}},
+        lastError:null
+      },
+      storage:{
+        onChanged:{addListener(){}},
+        local:{
+          async get(defaults){
+            return {...defaults, ...store}
+          },
+          async set(values){
+            Object.assign(store, values)
+          }
+        }
+      },
+      contextMenus:{
+        onClicked:{addListener(callback){ onContextMenuClick = callback }},
+        removeAll(){},
+        create(){}
+      },
+      tabs:{
+        async remove(tabId){ closedTabs.push(tabId) }
+      }
+    }
+  })
+  vm.runInContext(backgroundSource, context)
+
+  onContextMenuClick(
+    {menuItemId:'save-current-tab', modifiers:['Ctrl']},
+    {id:12, url:'https://example.com/article', title:'Example article'}
+  )
+  await new Promise((resolve)=>setTimeout(resolve, 0))
+
+  assert.equal(store.ytLibraryItems_v1[0].title, 'Example article')
+  assert.deepEqual(closedTabs, [12])
+})
+
+test('grouped videos leave All videos and their source channel, but remain selectable during assignment', async () => {
+  const popupSource = fs.readFileSync(path.join(__dirname, '..', 'popup.js'), 'utf8')
+  const filterStart = popupSource.indexOf('function matchesVideoFilter')
+  const filterEnd = popupSource.indexOf('function matchesLibraryFilter', filterStart)
+  const assignStart = popupSource.indexOf('function assignVideoToChannel')
+  const assignEnd = popupSource.indexOf('\nasync function removeSavedItem', assignStart)
+  assert.notEqual(filterStart, -1)
+  assert.notEqual(filterEnd, -1)
+  assert.notEqual(assignStart, -1)
+  assert.notEqual(assignEnd, -1)
+  const context = vm.createContext({
+    VIDEO_ITEMS_KEY:'ytLibraryVideos_v1',
+    LIBRARY_ITEMS_KEY:'ytLibraryItems_v1',
+    activeTab:'videos',
+    activeFilterId:'custom:group',
+    assignmentGroupId:'custom:group',
+    videoChannels:[{id:'custom:group', name:'Favorites', kind:'custom', memberIds:[]}],
+    videoItems:[{
+      id:'video-1',
+      channelId:'https://www.youtube.com/@source',
+      sourceChannelId:'https://www.youtube.com/@source',
+      channelName:'Source Channel'
+    }],
+    setStatus(){},
+    renderItems(){},
+    chrome:{
+      storage:{
+        local:{
+          async set(values){ Object.assign(context.saved, values) }
+        }
+      }
+    },
+    saved:{}
+  })
+  vm.runInContext(
+    popupSource.slice(filterStart, filterEnd) + popupSource.slice(assignStart, assignEnd),
+    context
+  )
+  const item = {
+    channelId:'https://www.youtube.com/@source',
+    sourceChannelId:'https://www.youtube.com/@source',
+    channelName:'Source Channel'
+  }
+  const updated = context.assignVideoToChannel(item, context.videoChannels[0])
+  assert.equal(updated.channelId, item.channelId)
+  assert.equal(updated.groupId, 'custom:group')
+  context.activeFilterId = 'custom:group'
+  assert.equal(context.matchesVideoFilter(updated), true)
+  context.activeFilterId = 'https://www.youtube.com/@source'
+  assert.equal(context.matchesVideoFilter(updated), false)
+  context.activeFilterId = 'uncategorized'
+  assert.equal(context.matchesVideoFilter(updated), false)
+  context.assignmentGroupId = ''
+  context.activeFilterId = 'all'
+  assert.equal(context.matchesVideoFilter(updated), false)
+  context.assignmentGroupId = 'another:group'
+  assert.equal(context.matchesVideoFilter(updated), true)
+  context.assignmentGroupId = 'custom:group'
+  await context.assignItemToGroup(context.videoItems[0])
+  assert.equal(context.saved.ytLibraryVideos_v1[0].groupId, 'custom:group')
 })
 
 test('saving a YouTube video keeps the page title and channel metadata', async () => {

@@ -22,10 +22,31 @@ function rebuildContextMenus(){
       title:'Save to Library',
       contexts:['page','link','video']
     })
+    chrome.contextMenus.create({
+      id:'save-current-tab',
+      title:'Save current tab to Library',
+      contexts:['action']
+    })
+    chrome.contextMenus.create({
+      id:'save-and-close-current-tab',
+      title:'Save current tab to Library and close it',
+      contexts:['action']
+    })
   })
 }
 
 chrome.contextMenus.onClicked.addListener((info, tab)=>{
+  if(info.menuItemId === 'save-current-tab' || info.menuItemId === 'save-and-close-current-tab'){
+    const modifiers = Array.isArray(info.modifiers) ? info.modifiers : []
+    const closeAfterSave = info.menuItemId === 'save-and-close-current-tab'
+      || modifiers.includes('Ctrl')
+      || modifiers.includes('MacCtrl')
+    saveCurrentTabToLibrary(tab, closeAfterSave).catch((error)=>{
+      console.error('Could not save current tab to Library', error)
+    })
+    return
+  }
+
   const targetUrl = info.linkUrl || info.pageUrl || (tab && tab.url) || ''
   if(isYouTubeVideoUrl(targetUrl)){
     const save = info.linkUrl
@@ -40,6 +61,21 @@ chrome.contextMenus.onClicked.addListener((info, tab)=>{
     console.error('Could not save item to Book', error)
   })
 })
+
+async function saveCurrentTabToLibrary(tab, closeAfterSave=false){
+  if(!tab || typeof tab.url !== 'string'){
+    throw new Error('Could not read the current tab')
+  }
+  if(isYouTubeVideoUrl(tab.url)){
+    await saveCurrentVideo(tab)
+  }else{
+    await saveLibraryItem(tab.url, tab.title || '')
+  }
+  if(closeAfterSave){
+    if(typeof tab.id !== 'number') throw new Error('Could not close the saved tab')
+    await chrome.tabs.remove(tab.id)
+  }
+}
 
 async function getLibraryItemTitle(info, tab, url){
   const selectionTitle = typeof info.selectionText === 'string' ? info.selectionText.trim() : ''
