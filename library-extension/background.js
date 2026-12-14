@@ -239,7 +239,7 @@ function normalizeYouTubeChannelUrl(rawUrl){
   if(typeof rawUrl !== 'string' || !rawUrl.trim()) return ''
   try{
     const url = new URL(rawUrl)
-    if(url.hostname !== 'youtube.com' && url.hostname !== 'www.youtube.com') return ''
+    if(!['youtube.com', 'www.youtube.com', 'm.youtube.com'].includes(url.hostname)) return ''
     const path = url.pathname.match(/^\/(@[^/]+|channel\/[^/]+|user\/[^/]+|c\/[^/]+|browse\/UC[^/]+)/)?.[1]
     return path ? `https://www.youtube.com/${path}` : ''
   }catch(e){
@@ -264,14 +264,45 @@ function getVideoMetadata(tab){
   return requestPageMessage(tab, {type:'get-youtube-video-metadata'}).catch((error)=>{
     console.warn('Could not read YouTube video metadata', error)
     return {}
-  })
+  }).then((metadata)=>enrichVideoMetadata(tab.url, metadata))
 }
 
 function getLinkedVideoMetadata(tab, url){
   return requestPageMessage(tab, {type:'get-youtube-video-link-metadata', url}).catch((error)=>{
     console.warn('Could not read YouTube sidebar video metadata', error)
     return {}
-  })
+  }).then((metadata)=>enrichVideoMetadata(url, metadata))
+}
+
+async function enrichVideoMetadata(videoUrl, metadata){
+  const pageMetadata = metadata && typeof metadata === 'object' ? metadata : {}
+  const title = usableVideoTitle(pageMetadata.title)
+  const channelUrl = normalizeYouTubeChannelUrl(pageMetadata.channelUrl)
+  const channelName = typeof pageMetadata.channelName === 'string' ? pageMetadata.channelName.trim() : ''
+  if(title && channelUrl && channelName) return pageMetadata
+  if(typeof fetch !== 'function') return pageMetadata
+
+  try{
+    const videoId = getYouTubeVideoId(new URL(videoUrl))
+    if(!videoId) return pageMetadata
+    const canonicalUrl = `https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}`
+    const response = await fetch(`https://www.youtube.com/oembed?url=${encodeURIComponent(canonicalUrl)}&format=json`)
+    if(!response.ok){
+      console.warn('YouTube did not return fallback video metadata', response.status)
+      return pageMetadata
+    }
+    const fallback = await response.json()
+    if(!fallback || typeof fallback !== 'object') throw new Error('YouTube returned invalid fallback metadata')
+    return {
+      ...pageMetadata,
+      title:title || usableVideoTitle(fallback.title) || pageMetadata.title || '',
+      channelName:channelName || (typeof fallback.author_name === 'string' ? fallback.author_name.trim() : ''),
+      channelUrl:channelUrl || normalizeYouTubeChannelUrl(fallback.author_url)
+    }
+  }catch(error){
+    console.warn('Could not fetch fallback YouTube video metadata', error)
+    return pageMetadata
+  }
 }
 
 function getLinkTitle(tab, url){
@@ -329,7 +360,10 @@ function isArchivePage(tab){
 }
 
 function isYouTubeUrl(url){
-  return url.hostname === 'youtube.com' || url.hostname === 'www.youtube.com' || url.hostname === 'youtu.be'
+  return url.hostname === 'youtube.com'
+    || url.hostname === 'www.youtube.com'
+    || url.hostname === 'm.youtube.com'
+    || url.hostname === 'youtu.be'
 }
 
 function isYouTubeVideoUrl(rawUrl){
@@ -345,10 +379,8 @@ function getYouTubeVideoId(url){
   if(url.hostname === 'youtu.be'){
     return url.pathname.split('/').filter(Boolean)[0] || ''
   }
-  if(url.pathname === '/watch'){
-    return url.searchParams.get('v') || ''
-  }
-  const match = url.pathname.match(/^\/(?:shorts|embed)\/([^/?]+)/)
+  if(url.pathname === '/watch') return url.searchParams.get('v') || ''
+  const match = url.pathname.match(/^\/(?:shorts|embed|live|v|e)\/([^/?]+)/)
   return match ? match[1] : ''
 }
 

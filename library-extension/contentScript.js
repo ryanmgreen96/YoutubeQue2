@@ -91,9 +91,7 @@ function getYouTubeVideoLinkMetadata(targetUrl){
     || links[0]
   if(!link) return {}
 
-  const renderer = link.closest(
-    'ytd-rich-item-renderer, ytd-compact-video-renderer, ytd-video-renderer, ytd-rich-grid-media, ytd-playlist-video-renderer, ytd-grid-video-renderer, yt-lockup-view-model, ytd-reel-item-renderer'
-  )
+  const renderer = getYouTubeVideoCard(link, targetVideoId)
   const titleNode = renderer && [
     '#video-title',
     'a#video-title-link',
@@ -129,9 +127,9 @@ function getYouTubeVideoLinkMetadata(targetUrl){
     channelLink?.getAttribute('aria-label'),
     renderer?.querySelector('#channel-name #text')?.textContent,
     renderer?.querySelector('ytd-channel-name #text')?.textContent,
-    renderer?.querySelector('#byline-container #text')?.textContent
-  ].map((candidate)=>typeof candidate === 'string' ? candidate.trim() : '')
-    .find((candidate)=>candidate && !/^@?[\d,.\s]+$/.test(candidate)) || ''
+    renderer?.querySelector('#byline-container #text')?.textContent,
+    renderer?.querySelector('.yt-content-metadata-view-model__metadata-row')?.textContent
+  ].map(cleanYouTubeChannelName).find(Boolean) || ''
   const channelUrl = channelLink
     ? getYouTubeChannelUrl(channelLink.getAttribute('href') || channelLink.href)
     : ''
@@ -142,19 +140,76 @@ function getYouTubeVideoLinkMetadata(targetUrl){
 }
 
 function getYouTubeVideoId(url){
-  if(!['youtube.com', 'www.youtube.com', 'youtu.be'].includes(url.hostname)) return ''
+  if(!['youtube.com', 'www.youtube.com', 'm.youtube.com', 'youtu.be'].includes(url.hostname)) return ''
   if(url.hostname === 'youtu.be'){
     return url.pathname.split('/').filter(Boolean)[0] || ''
   }
-  if(url.pathname === '/watch'){
-    return url.searchParams.get('v') || ''
-  }
-  const match = url.pathname.match(/^\/(?:shorts|embed)\/([^/?]+)/)
+  if(url.pathname === '/watch') return url.searchParams.get('v') || ''
+  const match = url.pathname.match(/^\/(?:shorts|embed|live|v|e)\/([^/?]+)/)
   return match ? match[1] : ''
 }
 
+function getYouTubeVideoCard(link, videoId){
+  const rendererSelector = [
+    'ytd-rich-item-renderer',
+    'ytd-compact-video-renderer',
+    'ytd-video-renderer',
+    'ytd-rich-grid-media',
+    'ytd-rich-grid-slim-media',
+    'ytd-playlist-video-renderer',
+    'ytd-grid-video-renderer',
+    'yt-lockup-view-model',
+    'ytm-shorts-lockup-view-model',
+    'ytd-reel-item-renderer'
+  ].join(', ')
+  const knownRenderer = link.closest(rendererSelector)
+  let current = knownRenderer || link.parentElement
+  let fallback = knownRenderer
+  for(let depth = 0; current && depth < 8; depth += 1){
+    const anchors = Array.from(current.querySelectorAll('a[href]'))
+    const videoIds = anchors.map((anchor)=>{
+      try{
+        return getYouTubeVideoId(new URL(anchor.href || anchor.getAttribute('href'), location.origin))
+      }catch(e){
+        return ''
+      }
+    }).filter(Boolean)
+    const hasTargetVideo = videoIds.includes(videoId)
+    const hasOtherVideo = videoIds.some((candidate)=>candidate !== videoId)
+    if(hasTargetVideo && !fallback) fallback = current
+    if(hasTargetVideo && (!hasOtherVideo || current === knownRenderer)){
+      const channelLink = anchors.find((anchor)=>{
+        try{
+          return isYouTubeChannelUrl(new URL(anchor.href || anchor.getAttribute('href'), location.origin))
+        }catch(e){
+          return false
+        }
+      })
+      if(channelLink) return current
+    }
+    if(hasOtherVideo){
+      break
+    }
+    current = current.parentElement
+  }
+  return fallback
+}
+
+function cleanYouTubeChannelName(value){
+  if(typeof value !== 'string') return ''
+  const name = value.trim()
+    .split(/\s*[·•]\s*/)[0]
+    .replace(/\s+\d[\d,.]*\s*(?:[KMB])?\s*(?:views?|subscribers?|videos?)$/i, '')
+    .trim()
+  return name
+    && !/^@?[\d,.\s]+$/.test(name)
+    && !/^(?:views?|subscribers?|videos?|youtube)$/i.test(name)
+    ? name
+    : ''
+}
+
 function isYouTubeChannelUrl(url){
-  return ['youtube.com', 'www.youtube.com'].includes(url.hostname)
+  return ['youtube.com', 'www.youtube.com', 'm.youtube.com'].includes(url.hostname)
     && /^(?:\/@[^/]+|\/channel\/[^/]+|\/user\/[^/]+|\/c\/[^/]+|\/browse\/UC[^/]+)/.test(url.pathname)
 }
 

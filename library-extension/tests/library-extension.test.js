@@ -81,18 +81,27 @@ test('YouTube recommendation metadata reads the channel link from the video card
   let renderer
   const videoLink = {
     id:'video-title-link',
-    href:'https://www.youtube.com/watch?v=recommended123&pp=sidebar',
+    href:'https://www.youtube.com/live/recommended123?pp=sidebar',
     textContent:'A recommended video title',
     getAttribute(){ return '' },
     querySelector(){ return null },
     closest(){ return renderer }
   }
-  renderer = {
+  const cardContainer = {
     querySelector(selector){
       return selector === '#video-title' ? titleNode : null
     },
     querySelectorAll(){
       return [videoLink, channelLink]
+    }
+  }
+  renderer = {
+    parentElement:cardContainer,
+    querySelector(selector){
+      return selector === '#video-title' ? titleNode : null
+    },
+    querySelectorAll(){
+      return [videoLink]
     }
   }
   const context = vm.createContext({
@@ -112,6 +121,7 @@ test('YouTube recommendation metadata reads the channel link from the video card
   assert.equal(metadata.title, 'A recommended video title')
   assert.equal(metadata.channelName, 'Creator Channel')
   assert.equal(metadata.channelUrl, 'https://www.youtube.com/@creator')
+  assert.equal(context.cleanYouTubeChannelName('Creator Channel • 1.2M views'), 'Creator Channel')
 })
 
 test('Ctrl-saving the active tab saves it before closing it', async () => {
@@ -409,6 +419,66 @@ test('saving a YouTube video ignores generic metadata titles', async () => {
   assert.equal(context.usableVideoTitle('1:02:03'), '')
 })
 
+test('saving a video falls back to YouTube oEmbed channel metadata', async () => {
+  const store = {}
+  const requestedUrls = []
+  const context = vm.createContext({
+    URL:require('node:url').URL,
+    fetch:async(url)=>{
+      requestedUrls.push(url)
+      return {
+        ok:true,
+        async json(){
+          return {
+            title:'oEmbed video title',
+            author_name:'oEmbed Creator',
+            author_url:'https://www.youtube.com/@oembedcreator'
+          }
+        }
+      }
+    },
+    chrome:{
+      runtime:{
+        onInstalled:{addListener(){}},
+        onStartup:{addListener(){}},
+        lastError:null
+      },
+      storage:{
+        onChanged:{addListener(){}},
+        local:{
+          async get(defaults){
+            return {...defaults, ...store}
+          },
+          async set(values){
+            Object.assign(store, values)
+          }
+        }
+      },
+      contextMenus:{onClicked:{addListener(){}}, removeAll(){}, create(){}},
+      tabs:{
+        sendMessage(tabId, message, callback){
+          callback({title:'Watch', channelName:'', channelUrl:''})
+        }
+      }
+    }
+  })
+  vm.runInContext(backgroundSource, context)
+
+  await context.saveCurrentVideo({
+    id:10,
+    url:'https://m.youtube.com/watch?v=missingChannel123',
+    title:'Watch - YouTube'
+  })
+
+  const saved = store.ytLibraryVideos_v1[0]
+  assert.equal(saved.title, 'oEmbed video title')
+  assert.equal(saved.channelName, 'oEmbed Creator')
+  assert.equal(saved.channelUrl, 'https://www.youtube.com/@oembedcreator')
+  assert.equal(saved.groupId, saved.channelId)
+  assert.equal(requestedUrls.length, 1)
+  assert.match(requestedUrls[0], /youtube\.com\/oembed/)
+})
+
 test('saving a YouTube sidebar link adds its title and channel to Video, not Book', async () => {
   const store = {}
   let onContextMenuClick
@@ -456,7 +526,7 @@ test('saving a YouTube sidebar link adds its title and channel to Video, not Boo
   vm.runInContext(backgroundSource, context)
 
   onContextMenuClick(
-    {menuItemId:'save-to-library', linkUrl:'https://www.youtube.com/watch?v=sidebar123'},
+    {menuItemId:'save-to-library', linkUrl:'https://www.youtube.com/live/sidebar123'},
     {id:9, url:'https://www.youtube.com/watch?v=current456', title:'Current video'}
   )
   await new Promise((resolve)=>setTimeout(resolve, 0))

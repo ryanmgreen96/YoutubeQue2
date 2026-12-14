@@ -10,6 +10,7 @@
     "128": "icons/save-128.png"
   },
   "permissions": ["contextMenus", "tabs", "storage", "scripting"],
+  "host_permissions": ["https://www.youtube.com/*"],
   "action": {
     "default_title": "Open Library; right-click for save actions",
     "default_icon": {
@@ -26,6 +27,7 @@
       "matches": [
         "https://www.youtube.com/*",
         "https://youtube.com/*",
+        "https://m.youtube.com/*",
         "https://archive.org/*",
         "https://www.archive.org/*",
         "https://*.archive.org/*"
