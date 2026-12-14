@@ -17,29 +17,30 @@ chrome.runtime.onStartup.addListener(()=>{
 })
 function rebuildContextMenus(){
   chrome.contextMenus.removeAll(()=>{
-    chrome.contextMenus.create({
+    createLibraryContextMenu({
       id:'save-to-library',
       title:'Save to Library',
       contexts:['page','link','video']
     })
-    chrome.contextMenus.create({
+    createLibraryContextMenu({
       id:'save-current-tab',
       title:'Save current tab to Library',
-      contexts:['action']
-    })
-    chrome.contextMenus.create({
-      id:'save-and-close-current-tab',
-      title:'Save current tab to Library and close it',
       contexts:['action']
     })
   })
 }
 
+function createLibraryContextMenu(properties){
+  chrome.contextMenus.create(properties, ()=>{
+    const error = chrome.runtime.lastError
+    if(error) console.error(`Could not create Library menu "${properties.id}"`, error.message)
+  })
+}
+
 chrome.contextMenus.onClicked.addListener((info, tab)=>{
-  if(info.menuItemId === 'save-current-tab' || info.menuItemId === 'save-and-close-current-tab'){
+  if(info.menuItemId === 'save-current-tab'){
     const modifiers = Array.isArray(info.modifiers) ? info.modifiers : []
-    const closeAfterSave = info.menuItemId === 'save-and-close-current-tab'
-      || modifiers.includes('Ctrl')
+    const closeAfterSave = modifiers.includes('Ctrl')
       || modifiers.includes('MacCtrl')
     saveCurrentTabToLibrary(tab, closeAfterSave).catch((error)=>{
       console.error('Could not save current tab to Library', error)
@@ -52,29 +53,40 @@ chrome.contextMenus.onClicked.addListener((info, tab)=>{
     const save = info.linkUrl
       ? saveLinkedVideo(tab, targetUrl, info)
       : saveCurrentVideo(tab)
-    save.catch((error)=>console.error('Could not save video to Library', error))
+    save.then(showSavedFeedback).catch((error)=>console.error('Could not save video to Library', error))
     return
   }
 
   const url = targetUrl
-  getLibraryItemTitle(info, tab, url).then((title)=>saveLibraryItem(url, title)).catch((error)=>{
-    console.error('Could not save item to Book', error)
-  })
+  getLibraryItemTitle(info, tab, url)
+    .then((title)=>saveLibraryItem(url, title))
+    .then(showSavedFeedback)
+    .catch((error)=>console.error('Could not save item to Book', error))
 })
 
 async function saveCurrentTabToLibrary(tab, closeAfterSave=false){
-  if(!tab || typeof tab.url !== 'string'){
+  const activeTab = tab && typeof tab.url === 'string'
+    ? tab
+    : (await chrome.tabs.query({active:true, lastFocusedWindow:true}))[0]
+  if(!activeTab || typeof activeTab.url !== 'string'){
     throw new Error('Could not read the current tab')
   }
-  if(isYouTubeVideoUrl(tab.url)){
-    await saveCurrentVideo(tab)
+  if(isYouTubeVideoUrl(activeTab.url)){
+    await saveCurrentVideo(activeTab)
   }else{
-    await saveLibraryItem(tab.url, tab.title || '')
+    await saveLibraryItem(activeTab.url, activeTab.title || '')
   }
   if(closeAfterSave){
-    if(typeof tab.id !== 'number') throw new Error('Could not close the saved tab')
-    await chrome.tabs.remove(tab.id)
+    if(typeof activeTab.id !== 'number') throw new Error('Could not close the saved tab')
+    await chrome.tabs.remove(activeTab.id)
   }
+  await showSavedFeedback()
+}
+
+async function showSavedFeedback(){
+  await chrome.action.setBadgeBackgroundColor({color:'#58a77d'})
+  await chrome.action.setBadgeText({text:'✓'})
+  await chrome.action.setTitle({title:'Saved to Library'})
 }
 
 async function getLibraryItemTitle(info, tab, url){
@@ -174,9 +186,22 @@ async function saveYouTubeVideo(rawUrl, metadata, fallbackTitle=''){
   const videos = Array.isArray(result[VIDEO_ITEMS_KEY]) ? result[VIDEO_ITEMS_KEY] : []
   const channels = Array.isArray(result[VIDEO_CHANNELS_KEY]) ? result[VIDEO_CHANNELS_KEY] : []
   const ignoredChannelIds = Array.isArray(result[IGNORED_CHANNELS_KEY]) ? result[IGNORED_CHANNELS_KEY] : []
-  const channelUrl = metadata.channelUrl || ''
-  const channelId = channelUrl ? channelUrl.replace(/\/+$/, '') : ''
-  const ignored = channelId && ignoredChannelIds.includes(channelId)
+  const channelUrl = normalizeYouTubeChannelUrl(metadata.channelUrl)
+  const channelName = (typeof metadata.channelName === 'string' ? metadata.channelName.trim() : '')
+    || channelNameFromUrl(channelUrl)
+  const nameChannelId = channelName ? `name:${channelName.toLowerCase().replace(/\s+/g, ' ')}` : ''
+  const existingChannel = channels.find((channel)=>channel && channel.kind !== 'custom' && (
+    (channelUrl && normalizeYouTubeChannelUrl(channel.url || channel.id) === channelUrl)
+    || (!channelUrl && nameChannelId && channel.id === nameChannelId)
+  ))
+  const channelId = existingChannel ? existingChannel.id : (channelUrl || nameChannelId)
+  const ignored = channelId && (
+    ignoredChannelIds.includes(channelId)
+    || (channelUrl && ignoredChannelIds.some((id)=>normalizeYouTubeChannelUrl(id) === channelUrl))
+  )
+  const existingVideo = videos.find((video)=>video && (
+    video.videoId === videoId || video.url === `https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}`
+  ))
   const item = {
     id:uid(),
     videoId,
@@ -184,19 +209,52 @@ async function saveYouTubeVideo(rawUrl, metadata, fallbackTitle=''){
     title:usableVideoTitle(metadata.title) || usableVideoTitle(fallbackTitle) || `YouTube video ${videoId}`,
     created:new Date().toISOString(),
     channelId:ignored ? 'uncategorized' : (channelId || 'uncategorized'),
-    channelName:metadata.channelName || '',
+    channelName,
     channelUrl,
-    sourceChannelId:channelId
+    sourceChannelId:channelId,
+    groupId:existingVideo && existingVideo.groupId
+      ? existingVideo.groupId
+      : (channelId && !ignored ? channelId : '')
   }
   const updatedVideos = upsertSavedLibraryItem(videos, item)
   const updatedChannels = channels.slice()
-  if(channelId && !ignored && !updatedChannels.some((channel)=>channel && channel.id === channelId)){
+  const existingChannelIndex = updatedChannels.findIndex((channel)=>channel && channel.id === channelId)
+  if(channelId && !ignored && existingChannelIndex < 0){
     updatedChannels.push({id:channelId, name:item.channelName || 'YouTube channel', url:channelUrl, kind:'channel'})
+  }else if(existingChannelIndex >= 0 && !ignored){
+    const channel = updatedChannels[existingChannelIndex]
+    updatedChannels[existingChannelIndex] = {
+      ...channel,
+      name:channel.name === 'YouTube channel' && item.channelName ? item.channelName : channel.name,
+      url:channelUrl || channel.url || ''
+    }
   }
   await chrome.storage.local.set({
     [VIDEO_ITEMS_KEY]:updatedVideos.items,
     [VIDEO_CHANNELS_KEY]:updatedChannels
   })
+}
+
+function normalizeYouTubeChannelUrl(rawUrl){
+  if(typeof rawUrl !== 'string' || !rawUrl.trim()) return ''
+  try{
+    const url = new URL(rawUrl)
+    if(url.hostname !== 'youtube.com' && url.hostname !== 'www.youtube.com') return ''
+    const path = url.pathname.match(/^\/(@[^/]+|channel\/[^/]+|user\/[^/]+|c\/[^/]+|browse\/UC[^/]+)/)?.[1]
+    return path ? `https://www.youtube.com/${path}` : ''
+  }catch(e){
+    return ''
+  }
+}
+
+function channelNameFromUrl(channelUrl){
+  if(!channelUrl) return ''
+  try{
+    const path = new URL(channelUrl).pathname
+    return path.startsWith('/@') ? path.split('/')[1] : 'YouTube channel'
+  }catch(e){
+    return ''
+  }
 }
 
 function getVideoMetadata(tab){

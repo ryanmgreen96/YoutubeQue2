@@ -38,8 +38,18 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse)=>{
     'ytd-watch-metadata #channel-name a',
     'ytd-video-owner-renderer #channel-name a',
     'ytd-channel-name a',
-    '#owner #channel-name a'
-  ].map((selector)=>document.querySelector(selector)).find(Boolean)
+    '#owner #channel-name a',
+    'ytd-watch-metadata #owner a[href]',
+    'ytd-video-owner-renderer a[href]',
+    '#owner a[href]'
+  ].map((selector)=>document.querySelector(selector)).find((candidate)=>{
+    if(!candidate) return false
+    try{
+      return isYouTubeChannelUrl(new URL(candidate.href || candidate.getAttribute('href'), location.origin))
+    }catch(e){
+      return false
+    }
+  })
   let channelName = channelLink?.textContent?.trim()
     || channelLink?.getAttribute('title')?.trim()
     || channelLink?.getAttribute('aria-label')?.trim()

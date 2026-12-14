@@ -3,6 +3,8 @@ const LIBRARY_GROUPS_KEY = 'ytLibraryGroups_v1'
 const VIDEO_ITEMS_KEY = 'ytLibraryVideos_v1'
 const VIDEO_CHANNELS_KEY = 'ytVideoChannels_v1'
 const IGNORED_CHANNELS_KEY = 'ytIgnoredVideoChannels_v1'
+chrome.action.setBadgeText({text:''})
+chrome.action.setTitle({title:'Open Library; right-click for save actions'})
 const DEFAULTS = {
   [LIBRARY_ITEMS_KEY]:[],
   [LIBRARY_GROUPS_KEY]:[],
@@ -72,7 +74,6 @@ function renderFilters(){
   const filters = activeTab === 'videos'
     ? [
       {id:'all', name:'All videos'},
-      {id:'uncategorized', name:'Uncategorized'},
       ...videoChannels.filter((channel)=>channel && typeof channel.id === 'string')
     ]
     : [
@@ -91,7 +92,7 @@ function renderFilters(){
     row.classList.toggle('selected', activeFilterId === filter.id)
     row.classList.toggle('assigning', assignmentGroupId === filter.id)
     row.textContent = filter.name || 'Unnamed'
-    row.title = filter.id === 'all' || filter.id === 'uncategorized' || filter.id === 'ungrouped'
+    row.title = filter.id === 'all' || filter.id === 'ungrouped'
       ? filter.name
       : `${filter.name} — right-click to add items; hold to delete`
     row.addEventListener('click', ()=>{
@@ -102,7 +103,7 @@ function renderFilters(){
       activeFilterId = filter.id
       render()
     })
-    if(filter.id !== 'all' && filter.id !== 'uncategorized' && filter.id !== 'ungrouped'){
+    if(filter.id !== 'all' && filter.id !== 'ungrouped'){
       row.addEventListener('contextmenu', (event)=>{
         event.preventDefault()
         assignmentGroupId = assignmentGroupId === filter.id ? '' : filter.id
@@ -183,7 +184,7 @@ function renderItems(){
     const detail = document.createElement('span')
     detail.className = 'item-domain'
     detail.textContent = activeTab === 'videos'
-      ? (item.channelName || 'Uncategorized channel')
+      ? (item.channelName || 'No channel detected')
       : item.kind === 'pdf'
         ? `PDF · ${item.url.startsWith('file:') ? 'Local file' : getDomain(item.url)}`
         : getDomain(item.url)
@@ -203,7 +204,6 @@ function renderItems(){
 
 function matchesVideoFilter(item){
   if(activeFilterId === 'all') return !item.groupId || Boolean(assignmentGroupId)
-  if(activeFilterId === 'uncategorized') return !item.groupId && (!item.channelId || item.channelId === 'uncategorized')
   if(item.groupId) return item.groupId === activeFilterId
   const channel = videoChannels.find((candidate)=>candidate && candidate.id === activeFilterId)
   if(!channel) return false
@@ -232,6 +232,15 @@ function matchesLibraryFilter(item){
   return item.groupId === activeFilterId
 }
 
+function groupVideosByKnownChannel(items, channels){
+  const channelIds = new Set(channels
+    .filter((channel)=>channel && channel.kind !== 'custom' && typeof channel.id === 'string')
+    .map((channel)=>channel.id))
+  return items.map((item)=>!item.groupId && channelIds.has(item.channelId)
+    ? {...item, groupId:item.channelId}
+    : item)
+}
+
 function renderData(result){
   libraryItems = Array.isArray(result[LIBRARY_ITEMS_KEY]) ? result[LIBRARY_ITEMS_KEY].filter((item)=>item && typeof item.url === 'string') : []
   libraryGroups = Array.isArray(result[LIBRARY_GROUPS_KEY]) ? result[LIBRARY_GROUPS_KEY] : []
@@ -246,7 +255,15 @@ function renderData(result){
 }
 
 async function loadLibrary(){
-  renderData(await chrome.storage.local.get(DEFAULTS))
+  const result = await chrome.storage.local.get(DEFAULTS)
+  const videos = Array.isArray(result[VIDEO_ITEMS_KEY]) ? result[VIDEO_ITEMS_KEY] : []
+  const channels = Array.isArray(result[VIDEO_CHANNELS_KEY]) ? result[VIDEO_CHANNELS_KEY] : []
+  const groupedVideos = groupVideosByKnownChannel(videos, channels)
+  if(groupedVideos.some((item, index)=>item !== videos[index])){
+    await chrome.storage.local.set({[VIDEO_ITEMS_KEY]:groupedVideos})
+    result[VIDEO_ITEMS_KEY] = groupedVideos
+  }
+  renderData(result)
 }
 
 async function createFilter(){
@@ -310,7 +327,7 @@ async function removeVideoChannel(channelId){
   if(assignmentGroupId === channelId) assignmentGroupId = ''
   setStatus(channel.kind === 'custom'
     ? `Removed custom channel “${channel.name}”.`
-    : `Removed “${channel.name}”; its videos are now Uncategorized.`)
+    : `Removed “${channel.name}”; its videos are now unassigned.`)
   await loadLibrary()
 }
 

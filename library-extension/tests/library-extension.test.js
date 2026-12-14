@@ -62,14 +62,13 @@ test('rebuildContextMenus creates page and extension-icon save actions', () => {
 
   context.rebuildContextMenus()
 
-  assert.equal(menus.length, 3)
+  assert.equal(menus.length, 2)
   assert.equal(menus[0].id, 'save-to-library')
   assert.equal(menus[0].title, 'Save to Library')
   assert.deepEqual(Array.from(menus[0].contexts), ['page', 'link', 'video'])
   assert.equal(menus[1].id, 'save-current-tab')
+  assert.equal(menus[1].title, 'Save current tab to Library')
   assert.deepEqual(Array.from(menus[1].contexts), ['action'])
-  assert.equal(menus[2].id, 'save-and-close-current-tab')
-  assert.deepEqual(Array.from(menus[2].contexts), ['action'])
 })
 
 test('YouTube recommendation metadata reads the channel link from the video card', () => {
@@ -118,6 +117,7 @@ test('YouTube recommendation metadata reads the channel link from the video card
 test('Ctrl-saving the active tab saves it before closing it', async () => {
   const store = {}
   const closedTabs = []
+  const badgeEvents = []
   let onContextMenuClick
   const context = vm.createContext({
     URL:require('node:url').URL,
@@ -144,7 +144,17 @@ test('Ctrl-saving the active tab saves it before closing it', async () => {
         create(){}
       },
       tabs:{
+        async query(options){
+          assert.equal(options.active, true)
+          assert.equal(options.lastFocusedWindow, true)
+          return [{id:12, url:'https://example.com/article', title:'Example article'}]
+        },
         async remove(tabId){ closedTabs.push(tabId) }
+      },
+      action:{
+        async setBadgeBackgroundColor(options){ badgeEvents.push(['color', options.color]) },
+        async setBadgeText(options){ badgeEvents.push(['badge', options.text]) },
+        async setTitle(options){ badgeEvents.push(['title', options.title]) }
       }
     }
   })
@@ -152,12 +162,14 @@ test('Ctrl-saving the active tab saves it before closing it', async () => {
 
   onContextMenuClick(
     {menuItemId:'save-current-tab', modifiers:['Ctrl']},
-    {id:12, url:'https://example.com/article', title:'Example article'}
+    undefined
   )
   await new Promise((resolve)=>setTimeout(resolve, 0))
 
   assert.equal(store.ytLibraryItems_v1[0].title, 'Example article')
   assert.deepEqual(closedTabs, [12])
+  assert.equal(badgeEvents.some(([kind, value])=>kind === 'badge' && value === '✓'), true)
+  assert.equal(badgeEvents.some(([kind, value])=>kind === 'title' && value === 'Saved to Library'), true)
 })
 
 test('grouped videos leave All videos and their source channel, but remain selectable during assignment', async () => {
@@ -210,8 +222,6 @@ test('grouped videos leave All videos and their source channel, but remain selec
   assert.equal(context.matchesVideoFilter(updated), true)
   context.activeFilterId = 'https://www.youtube.com/@source'
   assert.equal(context.matchesVideoFilter(updated), false)
-  context.activeFilterId = 'uncategorized'
-  assert.equal(context.matchesVideoFilter(updated), false)
   context.assignmentGroupId = ''
   context.activeFilterId = 'all'
   assert.equal(context.matchesVideoFilter(updated), false)
@@ -220,6 +230,30 @@ test('grouped videos leave All videos and their source channel, but remain selec
   context.assignmentGroupId = 'custom:group'
   await context.assignItemToGroup(context.videoItems[0])
   assert.equal(context.saved.ytLibraryVideos_v1[0].groupId, 'custom:group')
+})
+
+test('videos with known channels are moved out of All videos when the viewer loads', () => {
+  const popupSource = fs.readFileSync(path.join(__dirname, '..', 'popup.js'), 'utf8')
+  const start = popupSource.indexOf('function groupVideosByKnownChannel')
+  const end = popupSource.indexOf('\nfunction renderData', start)
+  assert.notEqual(start, -1)
+  assert.notEqual(end, -1)
+  const context = vm.createContext({})
+  vm.runInContext(popupSource.slice(start, end), context)
+
+  const videos = [
+    {id:'known', channelId:'channel-1'},
+    {id:'already-grouped', channelId:'channel-1', groupId:'custom:group'},
+    {id:'unknown', channelId:'uncategorized'}
+  ]
+  const grouped = context.groupVideosByKnownChannel(videos, [
+    {id:'channel-1', kind:'channel'},
+    {id:'custom:group', kind:'custom'}
+  ])
+
+  assert.equal(grouped[0].groupId, 'channel-1')
+  assert.equal(grouped[1].groupId, 'custom:group')
+  assert.equal(grouped[2].groupId, undefined)
 })
 
 test('saving a YouTube video keeps the page title and channel metadata', async () => {
@@ -274,9 +308,63 @@ test('saving a YouTube video keeps the page title and channel metadata', async (
   assert.equal(saved.title, 'A useful video title')
   assert.equal(saved.channelName, 'Example Channel')
   assert.equal(saved.channelUrl, 'https://www.youtube.com/@example')
+  assert.equal(saved.groupId, saved.channelId)
   assert.equal(store.ytLibraryVideos_v1.some((video)=>video.id === 'legacy'), true)
   assert.equal(store.ytLibraryItems_v1.length, 0)
   assert.equal(store.ytVideoChannels_v1[0].name, 'Example Channel')
+})
+
+test('saving a video still creates its channel group when only a channel name is available', async () => {
+  const legacyChannelId = 'https://www.youtube.com/@urlcreator/videos?feature=shared'
+  const store = {
+    ytVideoChannels_v1:[{
+      id:legacyChannelId,
+      url:legacyChannelId,
+      name:'YouTube channel',
+      kind:'channel'
+    }]
+  }
+  const context = vm.createContext({
+    URL:require('node:url').URL,
+    chrome:{
+      runtime:{
+        onInstalled:{addListener(){}},
+        onStartup:{addListener(){}},
+        lastError:null
+      },
+      storage:{
+        onChanged:{addListener(){}},
+        local:{
+          async get(defaults){
+            return {...defaults, ...store}
+          },
+          async set(values){
+            Object.assign(store, values)
+          }
+        }
+      },
+      contextMenus:{onClicked:{addListener(){}}, removeAll(){}, create(){}}
+    }
+  })
+  vm.runInContext(backgroundSource, context)
+
+  await context.saveYouTubeVideo(
+    'https://www.youtube.com/watch?v=nameonly123',
+    {title:'Named channel video', channelName:'Creator Without Link'}
+  )
+  await context.saveYouTubeVideo(
+    'https://www.youtube.com/watch?v=urlonly123',
+    {title:'URL-only channel video', channelUrl:'https://youtube.com/@urlcreator/videos?feature=shared'}
+  )
+
+  const nameOnly = store.ytLibraryVideos_v1.find((video)=>video.videoId === 'nameonly123')
+  const urlOnly = store.ytLibraryVideos_v1.find((video)=>video.videoId === 'urlonly123')
+  assert.equal(nameOnly.channelId, 'name:creator without link')
+  assert.equal(nameOnly.channelName, 'Creator Without Link')
+  assert.equal(urlOnly.channelId, legacyChannelId)
+  assert.equal(urlOnly.channelName, '@urlcreator')
+  assert.equal(store.ytVideoChannels_v1.length, 2)
+  assert.equal(store.ytVideoChannels_v1.find((channel)=>channel.id === legacyChannelId).url, 'https://www.youtube.com/@urlcreator')
 })
 
 test('saving a YouTube video ignores generic metadata titles', async () => {
@@ -357,6 +445,11 @@ test('saving a YouTube sidebar link adds its title and channel to Video, not Boo
             channelUrl:'https://www.youtube.com/@sidebar'
           })
         }
+      },
+      action:{
+        async setBadgeBackgroundColor(){},
+        async setBadgeText(){},
+        async setTitle(){}
       }
     }
   })
@@ -371,6 +464,7 @@ test('saving a YouTube sidebar link adds its title and channel to Video, not Boo
   assert.equal(store.ytLibraryVideos_v1[0].videoId, 'sidebar123')
   assert.equal(store.ytLibraryVideos_v1[0].title, 'A titled sidebar video')
   assert.equal(store.ytLibraryVideos_v1[0].channelName, 'Sidebar Channel')
+  assert.equal(store.ytLibraryVideos_v1[0].groupId, 'https://www.youtube.com/@sidebar')
   assert.equal(store.ytLibraryItems_v1, undefined)
 })
 
