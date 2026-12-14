@@ -1,7 +1,6 @@
 const LIBRARY_ITEMS_KEY = 'ytLibraryItems_v1'
 const VIDEO_ITEMS_KEY = 'ytLibraryVideos_v1'
 const VIDEO_CHANNELS_KEY = 'ytVideoChannels_v1'
-const IGNORED_CHANNELS_KEY = 'ytIgnoredVideoChannels_v1'
 
 chrome.runtime.onInstalled.addListener(()=>{
   migrateLegacyYouTubeVideos().catch((error)=>{
@@ -205,12 +204,10 @@ async function saveYouTubeVideo(rawUrl, metadata, fallbackTitle=''){
 
   const result = await chrome.storage.local.get({
     [VIDEO_ITEMS_KEY]: [],
-    [VIDEO_CHANNELS_KEY]: [],
-    [IGNORED_CHANNELS_KEY]: []
+    [VIDEO_CHANNELS_KEY]: []
   })
   const videos = Array.isArray(result[VIDEO_ITEMS_KEY]) ? result[VIDEO_ITEMS_KEY] : []
   const channels = Array.isArray(result[VIDEO_CHANNELS_KEY]) ? result[VIDEO_CHANNELS_KEY] : []
-  const ignoredChannelIds = Array.isArray(result[IGNORED_CHANNELS_KEY]) ? result[IGNORED_CHANNELS_KEY] : []
   const channelUrl = normalizeYouTubeChannelUrl(metadata.channelUrl)
   const channelName = (typeof metadata.channelName === 'string' ? metadata.channelName.trim() : '')
     || channelNameFromUrl(channelUrl)
@@ -220,10 +217,6 @@ async function saveYouTubeVideo(rawUrl, metadata, fallbackTitle=''){
     || (!channelUrl && nameChannelId && channel.id === nameChannelId)
   ))
   const channelId = existingChannel ? existingChannel.id : (channelUrl || nameChannelId)
-  const ignored = channelId && (
-    ignoredChannelIds.includes(channelId)
-    || (channelUrl && ignoredChannelIds.some((id)=>normalizeYouTubeChannelUrl(id) === channelUrl))
-  )
   const existingVideo = videos.find((video)=>video && (
     video.videoId === videoId || video.url === `https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}`
   ))
@@ -233,20 +226,20 @@ async function saveYouTubeVideo(rawUrl, metadata, fallbackTitle=''){
     url:`https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}`,
     title:usableVideoTitle(metadata.title) || usableVideoTitle(fallbackTitle) || `YouTube video ${videoId}`,
     created:new Date().toISOString(),
-    channelId:ignored ? 'uncategorized' : (channelId || 'uncategorized'),
+    channelId:channelId || 'uncategorized',
     channelName,
     channelUrl,
     sourceChannelId:channelId,
     groupId:existingVideo && existingVideo.groupId
       ? existingVideo.groupId
-      : (channelId && !ignored ? channelId : '')
+      : (channelId || '')
   }
   const updatedVideos = upsertSavedLibraryItem(videos, item)
   const updatedChannels = channels.slice()
   const existingChannelIndex = updatedChannels.findIndex((channel)=>channel && channel.id === channelId)
-  if(channelId && !ignored && existingChannelIndex < 0){
+  if(channelId && existingChannelIndex < 0){
     updatedChannels.push({id:channelId, name:item.channelName || 'YouTube channel', url:channelUrl, kind:'channel'})
-  }else if(existingChannelIndex >= 0 && !ignored){
+  }else if(existingChannelIndex >= 0){
     const channel = updatedChannels[existingChannelIndex]
     updatedChannels[existingChannelIndex] = {
       ...channel,

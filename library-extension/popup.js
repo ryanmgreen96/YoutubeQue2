@@ -2,15 +2,13 @@ const LIBRARY_ITEMS_KEY = 'ytLibraryItems_v1'
 const LIBRARY_GROUPS_KEY = 'ytLibraryGroups_v1'
 const VIDEO_ITEMS_KEY = 'ytLibraryVideos_v1'
 const VIDEO_CHANNELS_KEY = 'ytVideoChannels_v1'
-const IGNORED_CHANNELS_KEY = 'ytIgnoredVideoChannels_v1'
 chrome.action.setBadgeText({text:''})
 chrome.action.setTitle({title:'Open Library; right-click for save actions'})
 const DEFAULTS = {
   [LIBRARY_ITEMS_KEY]:[],
   [LIBRARY_GROUPS_KEY]:[],
   [VIDEO_ITEMS_KEY]:[],
-  [VIDEO_CHANNELS_KEY]:[],
-  [IGNORED_CHANNELS_KEY]:[]
+  [VIDEO_CHANNELS_KEY]:[]
 }
 
 const videosTab = document.getElementById('videos-tab')
@@ -31,7 +29,6 @@ let libraryItems = []
 let libraryGroups = []
 let videoItems = []
 let videoChannels = []
-let ignoredChannelIds = []
 let holdTriggered = false
 
 function setStatus(message, isError=false){
@@ -247,7 +244,6 @@ function renderData(result){
   libraryGroups = Array.isArray(result[LIBRARY_GROUPS_KEY]) ? result[LIBRARY_GROUPS_KEY] : []
   videoItems = Array.isArray(result[VIDEO_ITEMS_KEY]) ? result[VIDEO_ITEMS_KEY].filter((item)=>item && typeof item.url === 'string') : []
   videoChannels = Array.isArray(result[VIDEO_CHANNELS_KEY]) ? result[VIDEO_CHANNELS_KEY] : []
-  ignoredChannelIds = Array.isArray(result[IGNORED_CHANNELS_KEY]) ? result[IGNORED_CHANNELS_KEY] : []
   const assignmentGroups = activeTab === 'videos' ? videoChannels : libraryGroups
   if(assignmentGroupId && !assignmentGroups.some((group)=>group && group.id === assignmentGroupId)){
     assignmentGroupId = ''
@@ -295,7 +291,6 @@ async function removeVideoChannel(channelId){
   const channel = videoChannels.find((item)=>item && item.id === channelId)
   if(!channel) return
   let nextChannels
-  let nextIgnored = ignoredChannelIds
   let nextVideos = videoItems
   if(channel.kind === 'custom'){
     nextChannels = videoChannels
@@ -308,7 +303,6 @@ async function removeVideoChannel(channelId){
       : item)
   }else{
     nextChannels = videoChannels.filter((item)=>item.id !== channelId)
-    nextIgnored = Array.from(new Set([...ignoredChannelIds, channelId]))
     nextVideos = videoItems.map((item)=>{
       if(item.channelId === channelId){
         return {...item, channelId:'uncategorized', groupId:item.groupId === channelId ? '' : item.groupId}
@@ -321,8 +315,7 @@ async function removeVideoChannel(channelId){
   }
   await chrome.storage.local.set({
     [VIDEO_CHANNELS_KEY]:nextChannels,
-    [VIDEO_ITEMS_KEY]:nextVideos,
-    [IGNORED_CHANNELS_KEY]:nextIgnored
+    [VIDEO_ITEMS_KEY]:nextVideos
   })
   activeFilterId = 'all'
   if(assignmentGroupId === channelId) assignmentGroupId = ''

@@ -332,6 +332,104 @@ test('videos with known channels are moved out of All videos when the viewer loa
   assert.equal(grouped[2].groupId, undefined)
 })
 
+test('a previously deleted channel is recreated even when an old ignored-channel record exists', async () => {
+  const channelUrl = 'https://www.youtube.com/@DrOctaviaCox'
+  const store = {
+    ytIgnoredVideoChannels_v1:[channelUrl],
+    ytLibraryVideos_v1:[{
+      id:'saved-before-channel-deletion',
+      videoId:'oqPHvnsqAIE',
+      url:'https://www.youtube.com/watch?v=oqPHvnsqAIE',
+      title:'Earlier title',
+      channelId:'uncategorized',
+      channelName:'Dr Octavia Cox',
+      channelUrl,
+      sourceChannelId:channelUrl,
+      groupId:''
+    }]
+  }
+  const context = vm.createContext({
+    URL:require('node:url').URL,
+    chrome:{
+      runtime:{
+        onInstalled:{addListener(){}},
+        onStartup:{addListener(){}},
+        lastError:null
+      },
+      storage:{
+        onChanged:{addListener(){}},
+        local:{
+          async get(defaults){
+            return {...defaults, ...store}
+          },
+          async set(values){
+            Object.assign(store, values)
+          }
+        }
+      },
+      contextMenus:{onClicked:{addListener(){}}, removeAll(){}, create(){}}
+    }
+  })
+  vm.runInContext(backgroundSource, context)
+
+  await context.saveYouTubeVideo(
+    'https://www.youtube.com/watch?v=oqPHvnsqAIE',
+    {
+      title:'Alexander Pope An Essay on Criticism',
+      channelName:'Dr Octavia Cox',
+      channelUrl
+    }
+  )
+
+  const saved = store.ytLibraryVideos_v1.find((video)=>video.videoId === 'oqPHvnsqAIE')
+  assert.equal(saved.channelId, 'https://www.youtube.com/@DrOctaviaCox')
+  assert.equal(saved.groupId, saved.channelId)
+  assert.equal(saved.id, 'saved-before-channel-deletion')
+  assert.equal(store.ytVideoChannels_v1[0].name, 'Dr Octavia Cox')
+})
+
+test('deleting a channel group does not persistently ignore that channel', async () => {
+  const popupSource = fs.readFileSync(path.join(__dirname, '..', 'popup.js'), 'utf8')
+  const start = popupSource.indexOf('async function removeVideoChannel')
+  const end = popupSource.indexOf('\nasync function removeLibraryGroup', start)
+  assert.notEqual(start, -1)
+  assert.notEqual(end, -1)
+  const stored = {}
+  const context = vm.createContext({
+    VIDEO_CHANNELS_KEY:'ytVideoChannels_v1',
+    VIDEO_ITEMS_KEY:'ytLibraryVideos_v1',
+    activeFilterId:'https://www.youtube.com/@DrOctaviaCox',
+    assignmentGroupId:'',
+    videoChannels:[{
+      id:'https://www.youtube.com/@DrOctaviaCox',
+      name:'Dr Octavia Cox',
+      kind:'channel'
+    }],
+    videoItems:[{
+      id:'video-1',
+      channelId:'https://www.youtube.com/@DrOctaviaCox',
+      sourceChannelId:'https://www.youtube.com/@DrOctaviaCox',
+      groupId:'https://www.youtube.com/@DrOctaviaCox'
+    }],
+    setStatus(){},
+    async loadLibrary(){},
+    chrome:{
+      storage:{
+        local:{
+          async set(values){ Object.assign(stored, values) }
+        }
+      }
+    }
+  })
+  vm.runInContext(popupSource.slice(start, end), context)
+
+  await context.removeVideoChannel('https://www.youtube.com/@DrOctaviaCox')
+
+  assert.deepEqual(stored.ytVideoChannels_v1, [])
+  assert.equal(stored.ytLibraryVideos_v1[0].channelId, 'uncategorized')
+  assert.equal(Object.prototype.hasOwnProperty.call(stored, 'ytIgnoredVideoChannels_v1'), false)
+})
+
 test('saving a YouTube video keeps the page title and channel metadata', async () => {
   const store = {
     ytLibraryItems_v1:[{
