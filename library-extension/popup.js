@@ -62,6 +62,23 @@ function setTab(tab){
   render()
 }
 
+function sortGroupedVideos(items){
+  const cutoff = Date.now() - (60 * 24 * 60 * 60 * 1000)
+  function effectiveTimestamp(item){
+    const published = typeof item.publishedAt === 'string'
+      ? Date.parse(item.publishedAt)
+      : NaN
+    if(Number.isFinite(published) && published >= cutoff){
+      return published
+    }
+    const saved = typeof item.created === 'string' ? Date.parse(item.created) : NaN
+    return Number.isFinite(saved) ? saved : 0
+  }
+  return items.slice().sort((left, right)=>{
+    return effectiveTimestamp(right) - effectiveTimestamp(left)
+  })
+}
+
 function render(){
   renderFilters()
   renderItems()
@@ -71,7 +88,6 @@ function renderFilters(){
   filterList.replaceChildren()
   const filters = activeTab === 'videos'
     ? [
-      {id:'all', name:'All videos'},
       ...videoChannels.filter((group)=>group && group.kind === 'custom' && typeof group.id === 'string')
     ]
     : [
@@ -84,24 +100,38 @@ function renderFilters(){
   }
 
   filters.forEach((filter)=>{
-    const row = document.createElement('button')
-    row.type = 'button'
+    const row = document.createElement('div')
     row.className = 'filter-button'
     row.classList.toggle('selected', activeFilterId === filter.id)
     row.classList.toggle('assigning', assignmentGroupId === filter.id)
-    row.textContent = filter.name || 'Unnamed'
-    row.title = filter.id === 'all' || filter.id === 'ungrouped'
-      ? filter.name
-      : `${filter.name} — right-click to add items; hold to delete`
-    row.addEventListener('click', ()=>{
-      if(holdTriggered){
-        holdTriggered = false
-        return
-      }
-      activeFilterId = filter.id
-      render()
-    })
-    if(filter.id !== 'all' && filter.id !== 'ungrouped'){
+
+    const selectButton = document.createElement('button')
+    selectButton.type = 'button'
+    selectButton.className = 'filter-select'
+    selectButton.textContent = filter.name || 'Unnamed'
+    if(filter.id === 'all' || filter.id === 'ungrouped'){
+      selectButton.title = filter.name
+      selectButton.addEventListener('click', ()=>{
+        activeFilterId = filter.id
+        assignmentGroupId = ''
+        render()
+      })
+    }else{
+      selectButton.title = `${filter.name} — click to open, click again for All; right-click to add items; double-click to rename`
+      selectButton.addEventListener('click', ()=>{
+        if(holdTriggered){
+          holdTriggered = false
+          return
+        }
+        activeFilterId = activeFilterId === filter.id ? 'all' : filter.id
+        assignmentGroupId = ''
+        render()
+      })
+      selectButton.addEventListener('dblclick', (event)=>{
+        event.preventDefault()
+        event.stopPropagation()
+        renameFilter(filter)
+      })
       row.addEventListener('contextmenu', (event)=>{
         event.preventDefault()
         assignmentGroupId = assignmentGroupId === filter.id ? '' : filter.id
@@ -114,9 +144,73 @@ function renderFilters(){
         render()
       })
       addLongPressDelete(row, filter)
+
+      const controls = document.createElement('div')
+      controls.className = 'filter-controls'
+      const up = document.createElement('button')
+      up.type = 'button'
+      up.className = 'filter-control'
+      up.textContent = '↑'
+      up.title = 'Move group up'
+      up.addEventListener('click', (event)=>{
+        event.preventDefault()
+        event.stopPropagation()
+        moveFilter(filter.id, -1).catch(showError)
+      })
+      const down = document.createElement('button')
+      down.type = 'button'
+      down.className = 'filter-control'
+      down.textContent = '↓'
+      down.title = 'Move group down'
+      down.addEventListener('click', (event)=>{
+        event.preventDefault()
+        event.stopPropagation()
+        moveFilter(filter.id, 1).catch(showError)
+      })
+      controls.append(up, down)
+      row.append(selectButton, controls)
     }
+    if(filter.id === 'all' || filter.id === 'ungrouped') row.appendChild(selectButton)
     filterList.appendChild(row)
   })
+}
+
+async function renameFilter(filter){
+  const name = window.prompt('Rename group', filter.name || '')
+  if(name === null) return
+  const nextName = name.trim()
+  if(!nextName) throw new Error('Group names cannot be empty')
+  if(nextName === filter.name) return
+  if(activeTab === 'videos'){
+    const nextGroups = videoChannels.map((group)=>group.id === filter.id ? {...group, name:nextName} : group)
+    await chrome.storage.local.set({[VIDEO_CHANNELS_KEY]:nextGroups})
+  }else{
+    const nextGroups = libraryGroups.map((group)=>group.id === filter.id ? {...group, name:nextName} : group)
+    await chrome.storage.local.set({[LIBRARY_GROUPS_KEY]:nextGroups})
+  }
+  await loadLibrary()
+  setStatus(`Renamed group to “${nextName}”.`)
+}
+
+async function moveFilter(filterId, delta){
+  if(activeTab === 'videos'){
+    const index = videoChannels.findIndex((group)=>group.id === filterId)
+    const nextIndex = index + delta
+    if(index < 0 || nextIndex < 0 || nextIndex >= videoChannels.length) return
+    const nextGroups = videoChannels.slice()
+    const [group] = nextGroups.splice(index, 1)
+    nextGroups.splice(nextIndex, 0, group)
+    await chrome.storage.local.set({[VIDEO_CHANNELS_KEY]:nextGroups})
+  }else{
+    const index = libraryGroups.findIndex((group)=>group.id === filterId)
+    const nextIndex = index + delta
+    if(index < 0 || nextIndex < 0 || nextIndex >= libraryGroups.length) return
+    const nextGroups = libraryGroups.slice()
+    const [group] = nextGroups.splice(index, 1)
+    nextGroups.splice(nextIndex, 0, group)
+    await chrome.storage.local.set({[LIBRARY_GROUPS_KEY]:nextGroups})
+  }
+  await loadLibrary()
 }
 
 function addLongPressDelete(element, filter){
@@ -141,12 +235,15 @@ function addLongPressDelete(element, filter){
 
 function renderItems(){
   const items = activeTab === 'videos' ? videoItems : libraryItems
-  const filtered = items.filter((item)=>{
+  let filtered = items.filter((item)=>{
     const matchesFilter = activeTab === 'videos'
       ? matchesVideoFilter(item)
       : matchesLibraryFilter(item)
     return matchesFilter
   })
+  if(activeTab === 'videos' && activeFilterId !== 'all'){
+    filtered = sortGroupedVideos(filtered)
+  }
 
   libraryList.replaceChildren()
   if(!filtered.length){
@@ -201,7 +298,7 @@ function renderItems(){
 }
 
 function matchesVideoFilter(item){
-  if(activeFilterId === 'all') return !item.groupId
+  if(activeFilterId === 'all') return true
   if(item.groupId) return item.groupId === activeFilterId
   const channel = videoChannels.find((candidate)=>candidate && candidate.id === activeFilterId)
   if(!channel) return false

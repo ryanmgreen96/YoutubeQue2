@@ -308,7 +308,8 @@ async function saveYouTubeVideo(rawUrl, metadata, fallbackTitle=''){
     channelName,
     channelUrl,
     sourceChannelId:channelId,
-    groupId
+    groupId,
+    publishedAt:typeof metadata.publishedAt === 'string' ? metadata.publishedAt : ''
   }
   const updatedVideos = upsertSavedLibraryItem(videos, item)
   await chrome.storage.local.set({
@@ -377,10 +378,28 @@ async function enrichVideoMetadata(videoUrl, metadata, preferOembed=false){
     const videoId = getYouTubeVideoId(new URL(videoUrl))
     if(!videoId) return pageMetadata
     const canonicalUrl = `https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}`
+    let publishedAt = typeof pageMetadata.publishedAt === 'string'
+      ? pageMetadata.publishedAt
+      : ''
+    try{
+      const feedResponse = await fetch(`https://www.youtube.com/feeds/videos.xml?video_id=${encodeURIComponent(videoId)}`)
+      if(feedResponse.ok){
+        const xml = await feedResponse.text()
+        const publishedMatch = xml.match(/<published>([^<]+)<\/published>/i)
+        if(publishedMatch){
+          const parsedPublished = new Date(publishedMatch[1].trim())
+          if(Number.isFinite(parsedPublished.getTime())){
+            publishedAt = parsedPublished.toISOString()
+          }
+        }
+      }
+    }catch(error){
+      console.warn('Could not fetch YouTube publish time', error)
+    }
     const response = await fetch(`https://www.youtube.com/oembed?url=${encodeURIComponent(canonicalUrl)}&format=json`)
     if(!response.ok){
       console.warn('YouTube did not return fallback video metadata', response.status)
-      return pageMetadata
+      return {...pageMetadata, publishedAt}
     }
     const fallback = await response.json()
     if(!fallback || typeof fallback !== 'object') throw new Error('YouTube returned invalid fallback metadata')
@@ -392,7 +411,8 @@ async function enrichVideoMetadata(videoUrl, metadata, preferOembed=false){
       channelName:(preferOembed ? oembedChannelName || channelName : channelName || oembedChannelName),
       channelUrl:(preferOembed ? normalizeYouTubeChannelUrl(fallback.author_url) : '')
         || channelUrl
-        || normalizeYouTubeChannelUrl(fallback.author_url)
+        || normalizeYouTubeChannelUrl(fallback.author_url),
+      publishedAt
     }
   }catch(error){
     console.warn('Could not fetch fallback YouTube video metadata', error)
