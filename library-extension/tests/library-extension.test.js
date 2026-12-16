@@ -182,7 +182,7 @@ test('Ctrl-saving the active tab saves it before closing it', async () => {
   assert.equal(badgeEvents.some(([kind, value])=>kind === 'title' && value === 'Saved to Library'), true)
 })
 
-test('the popup save action saves the active YouTube video and returns its channel group', async () => {
+test('the popup save action saves the active video without creating a channel group', async () => {
   const store = {}
   const badgeEvents = []
   let onRuntimeMessage
@@ -243,16 +243,17 @@ test('the popup save action saves the active YouTube video and returns its chann
 
   assert.equal(response.saved.kind, 'video')
   assert.equal(response.saved.channelName, 'Dr Octavia Cox')
-  assert.equal(response.saved.groupId, 'https://www.youtube.com/@DrOctaviaCox')
+  assert.equal(response.saved.groupId, '')
   assert.equal(store.ytLibraryVideos_v1[0].videoId, 'oqPHvnsqAIE')
+  assert.equal(store.ytVideoChannels_v1.length, 0)
   assert.equal(badgeEvents.some(([kind, value])=>kind === 'title' && value === 'Saved to Dr Octavia Cox'), true)
 })
 
-test('grouped videos leave All videos and their source channel, but remain selectable during assignment', async () => {
+test('adding a video to a group associates its channel with that group', async () => {
   const popupSource = fs.readFileSync(path.join(__dirname, '..', 'popup.js'), 'utf8')
   const filterStart = popupSource.indexOf('function matchesVideoFilter')
   const filterEnd = popupSource.indexOf('function matchesLibraryFilter', filterStart)
-  const assignStart = popupSource.indexOf('function assignVideoToChannel')
+  const assignStart = popupSource.indexOf('function assignVideoToGroup')
   const assignEnd = popupSource.indexOf('\nasync function removeSavedItem', assignStart)
   assert.notEqual(filterStart, -1)
   assert.notEqual(filterEnd, -1)
@@ -261,16 +262,28 @@ test('grouped videos leave All videos and their source channel, but remain selec
   const context = vm.createContext({
     VIDEO_ITEMS_KEY:'ytLibraryVideos_v1',
     LIBRARY_ITEMS_KEY:'ytLibraryItems_v1',
+    VIDEO_CHANNELS_KEY:'ytVideoChannels_v1',
     activeTab:'videos',
-    activeFilterId:'custom:group',
-    assignmentGroupId:'custom:group',
-    videoChannels:[{id:'custom:group', name:'Favorites', kind:'custom', memberIds:[]}],
-    videoItems:[{
-      id:'video-1',
-      channelId:'https://www.youtube.com/@source',
-      sourceChannelId:'https://www.youtube.com/@source',
-      channelName:'Source Channel'
-    }],
+    activeFilterId:'all',
+    assignmentGroupId:'custom:delta',
+    videoChannels:[
+      {id:'custom:delta', name:'Delta', kind:'custom', memberIds:[]},
+      {id:'custom:epsilon', name:'Epsilon', kind:'custom', memberIds:['https://www.youtube.com/@source']}
+    ],
+    videoItems:[
+      {
+        id:'video-1',
+        channelId:'https://www.youtube.com/@source',
+        sourceChannelId:'https://www.youtube.com/@source',
+        channelName:'Source Channel'
+      },
+      {
+        id:'video-2',
+        channelId:'https://www.youtube.com/@other',
+        sourceChannelId:'https://www.youtube.com/@other',
+        channelName:'Other Channel'
+      }
+    ],
     setStatus(){},
     renderItems(){},
     chrome:{
@@ -287,30 +300,20 @@ test('grouped videos leave All videos and their source channel, but remain selec
     context
   )
   const item = {
+    id:'video-1',
     channelId:'https://www.youtube.com/@source',
     sourceChannelId:'https://www.youtube.com/@source',
     channelName:'Source Channel'
   }
-  const updated = context.assignVideoToChannel(item, context.videoChannels[0])
-  assert.equal(updated.channelId, item.channelId)
-  assert.equal(updated.groupId, 'custom:group')
-  context.activeFilterId = 'custom:group'
-  assert.equal(context.matchesVideoFilter(updated), true)
-  context.activeFilterId = 'https://www.youtube.com/@source'
-  assert.equal(context.matchesVideoFilter(updated), false)
-  context.assignmentGroupId = ''
-  context.activeFilterId = 'all'
-  assert.equal(context.matchesVideoFilter(updated), false)
-  context.assignmentGroupId = 'another:group'
-  assert.equal(context.matchesVideoFilter(updated), true)
-  context.assignmentGroupId = 'custom:group'
-  await context.assignItemToGroup(context.videoItems[0])
-  assert.equal(context.saved.ytLibraryVideos_v1[0].groupId, 'custom:group')
+  await context.assignItemToGroup(item)
+  assert.equal(context.saved.ytLibraryVideos_v1[0].groupId, 'custom:delta')
+  assert.deepEqual(Array.from(context.saved.ytVideoChannels_v1[0].memberIds), ['https://www.youtube.com/@source'])
+  assert.deepEqual(Array.from(context.saved.ytVideoChannels_v1[1].memberIds), [])
 })
 
-test('videos with known channels are moved out of All videos when the viewer loads', () => {
+test('legacy automatic channel groups are removed without regrouping their videos', () => {
   const popupSource = fs.readFileSync(path.join(__dirname, '..', 'popup.js'), 'utf8')
-  const start = popupSource.indexOf('function groupVideosByKnownChannel')
+  const start = popupSource.indexOf('function normalizeVideoGroups')
   const end = popupSource.indexOf('\nfunction renderData', start)
   assert.notEqual(start, -1)
   assert.notEqual(end, -1)
@@ -318,21 +321,23 @@ test('videos with known channels are moved out of All videos when the viewer loa
   vm.runInContext(popupSource.slice(start, end), context)
 
   const videos = [
-    {id:'known', channelId:'channel-1'},
-    {id:'already-grouped', channelId:'channel-1', groupId:'custom:group'},
+    {id:'legacy', channelId:'channel-1', groupId:'channel-1'},
+    {id:'kept', channelId:'channel-2', groupId:'custom:group'},
     {id:'unknown', channelId:'uncategorized'}
   ]
-  const grouped = context.groupVideosByKnownChannel(videos, [
+  const normalized = context.normalizeVideoGroups(videos, [
     {id:'channel-1', kind:'channel'},
-    {id:'custom:group', kind:'custom'}
+    {id:'custom:group', kind:'custom', memberIds:['channel-2']}
   ])
 
-  assert.equal(grouped[0].groupId, 'channel-1')
-  assert.equal(grouped[1].groupId, 'custom:group')
-  assert.equal(grouped[2].groupId, undefined)
+  assert.equal(normalized.groups.length, 1)
+  assert.equal(normalized.groups[0].id, 'custom:group')
+  assert.equal(normalized.items[0].groupId, '')
+  assert.equal(normalized.items[1].groupId, 'custom:group')
+  assert.equal(normalized.items[2].groupId, undefined)
 })
 
-test('a previously deleted channel is recreated even when an old ignored-channel record exists', async () => {
+test('a saved video with channel metadata does not create an automatic group', async () => {
   const channelUrl = 'https://www.youtube.com/@DrOctaviaCox'
   const store = {
     ytIgnoredVideoChannels_v1:[channelUrl],
@@ -383,12 +388,12 @@ test('a previously deleted channel is recreated even when an old ignored-channel
 
   const saved = store.ytLibraryVideos_v1.find((video)=>video.videoId === 'oqPHvnsqAIE')
   assert.equal(saved.channelId, 'https://www.youtube.com/@DrOctaviaCox')
-  assert.equal(saved.groupId, saved.channelId)
+  assert.equal(saved.groupId, '')
   assert.equal(saved.id, 'saved-before-channel-deletion')
-  assert.equal(store.ytVideoChannels_v1[0].name, 'Dr Octavia Cox')
+  assert.equal(store.ytVideoChannels_v1.length, 0)
 })
 
-test('deleting a channel group does not persistently ignore that channel', async () => {
+test('deleting a video group unassigns its videos and channel mapping', async () => {
   const popupSource = fs.readFileSync(path.join(__dirname, '..', 'popup.js'), 'utf8')
   const start = popupSource.indexOf('async function removeVideoChannel')
   const end = popupSource.indexOf('\nasync function removeLibraryGroup', start)
@@ -398,18 +403,19 @@ test('deleting a channel group does not persistently ignore that channel', async
   const context = vm.createContext({
     VIDEO_CHANNELS_KEY:'ytVideoChannels_v1',
     VIDEO_ITEMS_KEY:'ytLibraryVideos_v1',
-    activeFilterId:'https://www.youtube.com/@DrOctaviaCox',
+    activeFilterId:'custom:delta',
     assignmentGroupId:'',
     videoChannels:[{
-      id:'https://www.youtube.com/@DrOctaviaCox',
-      name:'Dr Octavia Cox',
-      kind:'channel'
+      id:'custom:delta',
+      name:'Delta',
+      kind:'custom',
+      memberIds:['https://www.youtube.com/@DrOctaviaCox']
     }],
     videoItems:[{
       id:'video-1',
       channelId:'https://www.youtube.com/@DrOctaviaCox',
       sourceChannelId:'https://www.youtube.com/@DrOctaviaCox',
-      groupId:'https://www.youtube.com/@DrOctaviaCox'
+      groupId:'custom:delta'
     }],
     setStatus(){},
     async loadLibrary(){},
@@ -423,14 +429,15 @@ test('deleting a channel group does not persistently ignore that channel', async
   })
   vm.runInContext(popupSource.slice(start, end), context)
 
-  await context.removeVideoChannel('https://www.youtube.com/@DrOctaviaCox')
+  await context.removeVideoChannel('custom:delta')
 
   assert.deepEqual(stored.ytVideoChannels_v1, [])
-  assert.equal(stored.ytLibraryVideos_v1[0].channelId, 'uncategorized')
+  assert.equal(stored.ytLibraryVideos_v1[0].channelId, 'https://www.youtube.com/@DrOctaviaCox')
+  assert.equal(stored.ytLibraryVideos_v1[0].groupId, '')
   assert.equal(Object.prototype.hasOwnProperty.call(stored, 'ytIgnoredVideoChannels_v1'), false)
 })
 
-test('saving a YouTube video keeps the page title and channel metadata', async () => {
+test('saving a YouTube video keeps channel metadata without creating a group', async () => {
   const store = {
     ytLibraryItems_v1:[{
       id:'legacy',
@@ -482,13 +489,79 @@ test('saving a YouTube video keeps the page title and channel metadata', async (
   assert.equal(saved.title, 'A useful video title')
   assert.equal(saved.channelName, 'Example Channel')
   assert.equal(saved.channelUrl, 'https://www.youtube.com/@example')
-  assert.equal(saved.groupId, saved.channelId)
+  assert.equal(saved.groupId, '')
   assert.equal(store.ytLibraryVideos_v1.some((video)=>video.id === 'legacy'), true)
   assert.equal(store.ytLibraryItems_v1.length, 0)
-  assert.equal(store.ytVideoChannels_v1[0].name, 'Example Channel')
+  assert.equal(store.ytVideoChannels_v1.length, 0)
 })
 
-test('saving a video still creates its channel group when only a channel name is available', async () => {
+test('future videos join a manually assigned channel group', async () => {
+  const store = {
+    ytVideoChannels_v1:[{
+      id:'custom:delta',
+      name:'Delta',
+      kind:'custom',
+      memberIds:[
+        'https://www.youtube.com/@creator/videos?feature=shared',
+        'https://www.youtube.com/@another'
+      ]
+    }]
+  }
+  const context = vm.createContext({
+    URL:require('node:url').URL,
+    chrome:{
+      runtime:{
+        onInstalled:{addListener(){}},
+        onStartup:{addListener(){}},
+        lastError:null
+      },
+      storage:{
+        onChanged:{addListener(){}},
+        local:{
+          async get(defaults){
+            return {...defaults, ...store}
+          },
+          async set(values){
+            Object.assign(store, values)
+          }
+        }
+      },
+      contextMenus:{onClicked:{addListener(){}}, removeAll(){}, create(){}}
+    }
+  })
+  vm.runInContext(backgroundSource, context)
+
+  await context.saveYouTubeVideo(
+    'https://www.youtube.com/watch?v=future123',
+    {
+      title:'Future channel video',
+      channelName:'Creator',
+      channelUrl:'https://www.youtube.com/@creator'
+    }
+  )
+  await context.saveYouTubeVideo(
+    'https://www.youtube.com/watch?v=future456',
+    {
+      title:'Another future channel video',
+      channelName:'Another Creator',
+      channelUrl:'https://www.youtube.com/@another'
+    }
+  )
+
+  assert.equal(store.ytLibraryVideos_v1.find((video)=>video.videoId === 'future123').groupId, 'custom:delta')
+  assert.equal(store.ytLibraryVideos_v1.find((video)=>video.videoId === 'future456').groupId, 'custom:delta')
+  assert.deepEqual(store.ytVideoChannels_v1, [{
+    id:'custom:delta',
+    name:'Delta',
+    kind:'custom',
+    memberIds:[
+      'https://www.youtube.com/@creator/videos?feature=shared',
+      'https://www.youtube.com/@another'
+    ]
+  }])
+})
+
+test('saving videos does not create groups from channel names or URLs', async () => {
   const legacyChannelId = 'https://www.youtube.com/@urlcreator/videos?feature=shared'
   const store = {
     ytVideoChannels_v1:[{
@@ -535,10 +608,11 @@ test('saving a video still creates its channel group when only a channel name is
   const urlOnly = store.ytLibraryVideos_v1.find((video)=>video.videoId === 'urlonly123')
   assert.equal(nameOnly.channelId, 'name:creator without link')
   assert.equal(nameOnly.channelName, 'Creator Without Link')
-  assert.equal(urlOnly.channelId, legacyChannelId)
+  assert.equal(nameOnly.groupId, '')
+  assert.equal(urlOnly.channelId, 'https://www.youtube.com/@urlcreator')
   assert.equal(urlOnly.channelName, '@urlcreator')
-  assert.equal(store.ytVideoChannels_v1.length, 2)
-  assert.equal(store.ytVideoChannels_v1.find((channel)=>channel.id === legacyChannelId).url, 'https://www.youtube.com/@urlcreator')
+  assert.equal(urlOnly.groupId, '')
+  assert.deepEqual(store.ytVideoChannels_v1, [])
 })
 
 test('saving a YouTube video ignores generic metadata titles', async () => {
@@ -638,7 +712,7 @@ test('saving a video falls back to YouTube oEmbed channel metadata', async () =>
   assert.equal(saved.title, 'oEmbed video title')
   assert.equal(saved.channelName, 'oEmbed Creator')
   assert.equal(saved.channelUrl, 'https://www.youtube.com/@oembedcreator')
-  assert.equal(saved.groupId, saved.channelId)
+  assert.equal(saved.groupId, '')
   assert.equal(requestedUrls.length, 1)
   assert.match(requestedUrls[0], /youtube\.com\/oembed/)
 })
@@ -698,7 +772,7 @@ test('saving a YouTube sidebar link adds its title and channel to Video, not Boo
   assert.equal(store.ytLibraryVideos_v1[0].videoId, 'sidebar123')
   assert.equal(store.ytLibraryVideos_v1[0].title, 'A titled sidebar video')
   assert.equal(store.ytLibraryVideos_v1[0].channelName, 'Sidebar Channel')
-  assert.equal(store.ytLibraryVideos_v1[0].groupId, 'https://www.youtube.com/@sidebar')
+  assert.equal(store.ytLibraryVideos_v1[0].groupId, '')
   assert.equal(store.ytLibraryItems_v1, undefined)
 })
 

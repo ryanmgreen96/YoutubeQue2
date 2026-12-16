@@ -56,9 +56,9 @@ function setTab(tab){
   libraryTab.classList.toggle('active', tab === 'library')
   videosTab.setAttribute('aria-selected', String(tab === 'videos'))
   libraryTab.setAttribute('aria-selected', String(tab === 'library'))
-  createLabel.textContent = tab === 'videos' ? 'New custom channel' : 'New group'
-  createInput.placeholder = tab === 'videos' ? 'Custom channel name' : 'Group name'
-  createButton.textContent = tab === 'videos' ? 'Create channel' : 'Create group'
+  createLabel.textContent = tab === 'videos' ? 'New video group' : 'New group'
+  createInput.placeholder = 'Group name'
+  createButton.textContent = 'Create group'
   render()
 }
 
@@ -72,7 +72,7 @@ function renderFilters(){
   const filters = activeTab === 'videos'
     ? [
       {id:'all', name:'All videos'},
-      ...videoChannels.filter((channel)=>channel && typeof channel.id === 'string')
+      ...videoChannels.filter((group)=>group && group.kind === 'custom' && typeof group.id === 'string')
     ]
     : [
       {id:'all', name:'All items'},
@@ -230,20 +230,22 @@ function matchesLibraryFilter(item){
   return item.groupId === activeFilterId
 }
 
-function groupVideosByKnownChannel(items, channels){
-  const channelIds = new Set(channels
-    .filter((channel)=>channel && channel.kind !== 'custom' && typeof channel.id === 'string')
-    .map((channel)=>channel.id))
-  return items.map((item)=>!item.groupId && channelIds.has(item.channelId)
-    ? {...item, groupId:item.channelId}
+function normalizeVideoGroups(items, groups){
+  const customGroups = groups.filter((group)=>group && group.kind === 'custom')
+  const groupIds = new Set(customGroups.map((group)=>group.id))
+  const normalizedItems = items.map((item)=>item && item.groupId && !groupIds.has(item.groupId)
+    ? {...item, groupId:''}
     : item)
+  return {items:normalizedItems, groups:customGroups}
 }
 
 function renderData(result){
   libraryItems = Array.isArray(result[LIBRARY_ITEMS_KEY]) ? result[LIBRARY_ITEMS_KEY].filter((item)=>item && typeof item.url === 'string') : []
   libraryGroups = Array.isArray(result[LIBRARY_GROUPS_KEY]) ? result[LIBRARY_GROUPS_KEY] : []
   videoItems = Array.isArray(result[VIDEO_ITEMS_KEY]) ? result[VIDEO_ITEMS_KEY].filter((item)=>item && typeof item.url === 'string') : []
-  videoChannels = Array.isArray(result[VIDEO_CHANNELS_KEY]) ? result[VIDEO_CHANNELS_KEY] : []
+  videoChannels = Array.isArray(result[VIDEO_CHANNELS_KEY])
+    ? result[VIDEO_CHANNELS_KEY].filter((group)=>group && group.kind === 'custom')
+    : []
   const assignmentGroups = activeTab === 'videos' ? videoChannels : libraryGroups
   if(assignmentGroupId && !assignmentGroups.some((group)=>group && group.id === assignmentGroupId)){
     assignmentGroupId = ''
@@ -254,11 +256,17 @@ function renderData(result){
 async function loadLibrary(){
   const result = await chrome.storage.local.get(DEFAULTS)
   const videos = Array.isArray(result[VIDEO_ITEMS_KEY]) ? result[VIDEO_ITEMS_KEY] : []
-  const channels = Array.isArray(result[VIDEO_CHANNELS_KEY]) ? result[VIDEO_CHANNELS_KEY] : []
-  const groupedVideos = groupVideosByKnownChannel(videos, channels)
-  if(groupedVideos.some((item, index)=>item !== videos[index])){
-    await chrome.storage.local.set({[VIDEO_ITEMS_KEY]:groupedVideos})
-    result[VIDEO_ITEMS_KEY] = groupedVideos
+  const groups = Array.isArray(result[VIDEO_CHANNELS_KEY]) ? result[VIDEO_CHANNELS_KEY] : []
+  const normalized = normalizeVideoGroups(videos, groups)
+  const groupsChanged = normalized.groups.length !== groups.length
+  const videosChanged = normalized.items.some((item, index)=>item !== videos[index])
+  if(groupsChanged || videosChanged){
+    await chrome.storage.local.set({
+      [VIDEO_ITEMS_KEY]:normalized.items,
+      [VIDEO_CHANNELS_KEY]:normalized.groups
+    })
+    result[VIDEO_ITEMS_KEY] = normalized.items
+    result[VIDEO_CHANNELS_KEY] = normalized.groups
   }
   renderData(result)
 }
@@ -275,7 +283,7 @@ async function createFilter(){
     await chrome.storage.local.set({[VIDEO_CHANNELS_KEY]:[...videoChannels, group]})
     activeFilterId = 'all'
     assignmentGroupId = group.id
-    setStatus(`Created custom channel “${name}”. Select videos to add; right-click the group to finish.`)
+    setStatus(`Created video group “${name}”. Select videos to add; right-click the group to finish.`)
   }else{
     const group = {id:uid(), name}
     await chrome.storage.local.set({[LIBRARY_GROUPS_KEY]:[...libraryGroups, group]})
@@ -288,40 +296,19 @@ async function createFilter(){
 }
 
 async function removeVideoChannel(channelId){
-  const channel = videoChannels.find((item)=>item && item.id === channelId)
-  if(!channel) return
-  let nextChannels
-  let nextVideos = videoItems
-  if(channel.kind === 'custom'){
-    nextChannels = videoChannels
-      .filter((item)=>item.id !== channelId)
-      .map((item)=>item && item.kind === 'custom'
-        ? {...item, memberIds:(Array.isArray(item.memberIds) ? item.memberIds : []).filter((id)=>id !== channelId)}
-        : item)
-    nextVideos = videoItems.map((item)=>item.groupId === channelId
-      ? {...item, groupId:''}
-      : item)
-  }else{
-    nextChannels = videoChannels.filter((item)=>item.id !== channelId)
-    nextVideos = videoItems.map((item)=>{
-      if(item.channelId === channelId){
-        return {...item, channelId:'uncategorized', groupId:item.groupId === channelId ? '' : item.groupId}
-      }
-      return item.groupId === channelId ? {...item, groupId:''} : item
-    })
-    nextChannels = nextChannels.map((item)=>item && item.kind === 'custom'
-      ? {...item, memberIds:(Array.isArray(item.memberIds) ? item.memberIds : []).filter((id)=>id !== channelId)}
-      : item)
-  }
+  const group = videoChannels.find((item)=>item && item.id === channelId && item.kind === 'custom')
+  if(!group) return
+  const nextChannels = videoChannels.filter((item)=>item.id !== channelId)
+  const nextVideos = videoItems.map((item)=>item.groupId === channelId
+    ? {...item, groupId:''}
+    : item)
   await chrome.storage.local.set({
     [VIDEO_CHANNELS_KEY]:nextChannels,
     [VIDEO_ITEMS_KEY]:nextVideos
   })
   activeFilterId = 'all'
   if(assignmentGroupId === channelId) assignmentGroupId = ''
-  setStatus(channel.kind === 'custom'
-    ? `Removed custom channel “${channel.name}”.`
-    : `Removed “${channel.name}”; its videos are now unassigned.`)
+  setStatus(`Removed video group “${group.name}”; its videos are now ungrouped.`)
   await loadLibrary()
 }
 
@@ -338,21 +325,63 @@ async function removeLibraryGroup(groupId){
   await loadLibrary()
 }
 
-function assignVideoToChannel(item, channel){
-  return {...item, groupId:channel.id}
+function assignVideoToGroup(item, group){
+  return {...item, groupId:group.id}
+}
+
+function normalizeVideoChannelId(channelId){
+  if(typeof channelId !== 'string' || !channelId) return ''
+  if(channelId.startsWith('name:')) return `name:${channelId.slice(5).trim().toLowerCase().replace(/\s+/g, ' ')}`
+  try{
+    const url = new URL(channelId)
+    if(!['youtube.com', 'www.youtube.com', 'm.youtube.com'].includes(url.hostname)) return channelId
+    const path = url.pathname.match(/^\/(@[^/]+|channel\/[^/]+|user\/[^/]+|c\/[^/]+|browse\/UC[^/]+)/)?.[1]
+    return path ? `https://www.youtube.com/${path}` : channelId
+  }catch(e){
+    return channelId
+  }
+}
+
+function getVideoChannelId(item){
+  return [item.channelUrl, item.sourceChannelId, item.channelId]
+    .find((channelId)=>typeof channelId === 'string' && channelId && channelId !== 'uncategorized') || ''
 }
 
 async function assignItemToGroup(item){
   if(activeTab === 'videos'){
-    const channel = videoChannels.find((candidate)=>candidate && candidate.id === assignmentGroupId)
-    if(!channel) throw new Error('The selected video channel no longer exists')
-    if(item.groupId === channel.id){
-      setStatus(`“${item.title || 'Video'}” is already in “${channel.name}”.`)
+    const group = videoChannels.find((candidate)=>candidate && candidate.id === assignmentGroupId && candidate.kind === 'custom')
+    if(!group) throw new Error('The selected video group no longer exists')
+    const sourceChannelId = normalizeVideoChannelId(getVideoChannelId(item))
+    const hasChannel = typeof sourceChannelId === 'string'
+      && sourceChannelId
+      && sourceChannelId !== 'uncategorized'
+    const groupMemberIds = Array.isArray(group.memberIds) ? group.memberIds : []
+    const alreadyAssociated = groupMemberIds.some((memberId)=>{
+      return normalizeVideoChannelId(memberId) === sourceChannelId
+    })
+    if(item.groupId === group.id && (!hasChannel || alreadyAssociated)){
+      setStatus(`“${item.title || 'Video'}” is already in “${group.name}”.`)
       return
     }
-    const next = videoItems.map((candidate)=>candidate.id === item.id ? assignVideoToChannel(candidate, channel) : candidate)
-    await chrome.storage.local.set({[VIDEO_ITEMS_KEY]:next})
+    const nextGroups = videoChannels.map((candidate)=>{
+      if(candidate.kind !== 'custom') return candidate
+      const memberIds = Array.isArray(candidate.memberIds) ? candidate.memberIds : []
+      const withoutChannel = hasChannel
+        ? memberIds.filter((memberId)=>normalizeVideoChannelId(memberId) !== sourceChannelId)
+        : memberIds
+      return candidate.id === group.id && hasChannel
+        ? {...candidate, memberIds:Array.from(new Set([...withoutChannel, sourceChannelId]))}
+        : withoutChannel.length !== memberIds.length
+          ? {...candidate, memberIds:withoutChannel}
+          : candidate
+    })
+    const next = videoItems.map((candidate)=>candidate.id === item.id ? assignVideoToGroup(candidate, group) : candidate)
+    await chrome.storage.local.set({
+      [VIDEO_ITEMS_KEY]:next,
+      [VIDEO_CHANNELS_KEY]:nextGroups
+    })
     videoItems = next
+    videoChannels = nextGroups
   }else{
     const group = libraryGroups.find((candidate)=>candidate && candidate.id === assignmentGroupId)
     if(!group) throw new Error('The selected Book group no longer exists')

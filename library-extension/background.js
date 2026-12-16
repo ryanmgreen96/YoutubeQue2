@@ -207,19 +207,23 @@ async function saveYouTubeVideo(rawUrl, metadata, fallbackTitle=''){
     [VIDEO_CHANNELS_KEY]: []
   })
   const videos = Array.isArray(result[VIDEO_ITEMS_KEY]) ? result[VIDEO_ITEMS_KEY] : []
-  const channels = Array.isArray(result[VIDEO_CHANNELS_KEY]) ? result[VIDEO_CHANNELS_KEY] : []
+  const channels = Array.isArray(result[VIDEO_CHANNELS_KEY])
+    ? result[VIDEO_CHANNELS_KEY].filter((group)=>group && group.kind === 'custom')
+    : []
   const channelUrl = normalizeYouTubeChannelUrl(metadata.channelUrl)
   const channelName = (typeof metadata.channelName === 'string' ? metadata.channelName.trim() : '')
     || channelNameFromUrl(channelUrl)
   const nameChannelId = channelName ? `name:${channelName.toLowerCase().replace(/\s+/g, ' ')}` : ''
-  const existingChannel = channels.find((channel)=>channel && channel.kind !== 'custom' && (
-    (channelUrl && normalizeYouTubeChannelUrl(channel.url || channel.id) === channelUrl)
-    || (!channelUrl && nameChannelId && channel.id === nameChannelId)
-  ))
-  const channelId = existingChannel ? existingChannel.id : (channelUrl || nameChannelId)
+  const channelId = channelUrl || nameChannelId
+  const associatedGroup = channelId
+    ? channels.find((group)=>Array.isArray(group.memberIds)
+      && group.memberIds.some((memberId)=>sameYouTubeChannelId(memberId, channelId)))
+    : null
   const existingVideo = videos.find((video)=>video && (
     video.videoId === videoId || video.url === `https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}`
   ))
+  const previousGroup = existingVideo && channels.find((group)=>group.id === existingVideo.groupId)
+  const groupId = associatedGroup ? associatedGroup.id : (previousGroup ? previousGroup.id : '')
   const item = {
     id:uid(),
     videoId,
@@ -230,28 +234,22 @@ async function saveYouTubeVideo(rawUrl, metadata, fallbackTitle=''){
     channelName,
     channelUrl,
     sourceChannelId:channelId,
-    groupId:existingVideo && existingVideo.groupId
-      ? existingVideo.groupId
-      : (channelId || '')
+    groupId
   }
   const updatedVideos = upsertSavedLibraryItem(videos, item)
-  const updatedChannels = channels.slice()
-  const existingChannelIndex = updatedChannels.findIndex((channel)=>channel && channel.id === channelId)
-  if(channelId && existingChannelIndex < 0){
-    updatedChannels.push({id:channelId, name:item.channelName || 'YouTube channel', url:channelUrl, kind:'channel'})
-  }else if(existingChannelIndex >= 0){
-    const channel = updatedChannels[existingChannelIndex]
-    updatedChannels[existingChannelIndex] = {
-      ...channel,
-      name:channel.name === 'YouTube channel' && item.channelName ? item.channelName : channel.name,
-      url:channelUrl || channel.url || ''
-    }
-  }
   await chrome.storage.local.set({
     [VIDEO_ITEMS_KEY]:updatedVideos.items,
-    [VIDEO_CHANNELS_KEY]:updatedChannels
+    [VIDEO_CHANNELS_KEY]:channels
   })
   return item
+}
+
+function sameYouTubeChannelId(left, right){
+  if(typeof left !== 'string' || typeof right !== 'string') return false
+  if(left === right) return true
+  const normalizedLeft = normalizeYouTubeChannelUrl(left)
+  const normalizedRight = normalizeYouTubeChannelUrl(right)
+  return Boolean(normalizedLeft && normalizedRight && normalizedLeft === normalizedRight)
 }
 
 function normalizeYouTubeChannelUrl(rawUrl){
