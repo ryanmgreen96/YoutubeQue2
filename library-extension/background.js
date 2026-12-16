@@ -73,7 +73,20 @@ chrome.contextMenus.onClicked.addListener((info, tab)=>{
 
 if(chrome.runtime.onMessage){
   chrome.runtime.onMessage.addListener((message, sender, sendResponse)=>{
-    if(!message || message.type !== 'save-current-tab-to-library') return
+    if(!message) return
+    if(message.type === 'fetch-video-published-at'){
+      const videoId = typeof message.videoId === 'string' ? message.videoId : ''
+      if(!/^[\w-]{11}$/.test(videoId)){
+        sendResponse({error:'Invalid YouTube video ID'})
+        return
+      }
+      fetchYouTubePublishDate(videoId).then((publishedAt)=>sendResponse({publishedAt})).catch((error)=>{
+        console.error('Could not fetch YouTube publication time', error)
+        sendResponse({error:error && error.message ? error.message : 'Could not fetch video publication time'})
+      })
+      return true
+    }
+    if(message.type !== 'save-current-tab-to-library') return
     saveCurrentTabToLibrary().then((saved)=>sendResponse({saved})).catch((error)=>{
       sendResponse({error:error && error.message ? error.message : 'Could not save the current tab'})
     })
@@ -366,6 +379,26 @@ function getLinkedVideoMetadata(tab, url){
   }).then((metadata)=>enrichVideoMetadata(url, metadata, true))
 }
 
+async function fetchYouTubePublishDate(videoId){
+  const response = await fetch(`https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}`, {
+    credentials:'omit',
+    headers:{Accept:'text/html'}
+  })
+  if(!response.ok){
+    throw new Error(`YouTube watch-page lookup failed with status ${response.status}`)
+  }
+  const html = await response.text()
+  const candidates = [
+    ...Array.from(html.matchAll(/"(?:publishDate|uploadDate|datePublished)"\s*:\s*"([^"]+)"/gi), match=>match[1]),
+    ...Array.from(html.matchAll(/<meta[^>]+itemprop=["']datePublished["'][^>]+content=["']([^"']+)["']/gi), match=>match[1])
+  ]
+  for(const candidate of candidates){
+    const timestamp = Date.parse(candidate)
+    if(Number.isFinite(timestamp)) return new Date(timestamp).toISOString()
+  }
+  return ''
+}
+
 async function enrichVideoMetadata(videoUrl, metadata, preferOembed=false){
   const pageMetadata = metadata && typeof metadata === 'object' ? metadata : {}
   const title = usableVideoTitle(pageMetadata.title)
@@ -381,17 +414,7 @@ async function enrichVideoMetadata(videoUrl, metadata, preferOembed=false){
     if(!videoId) return pageMetadata
     const canonicalUrl = `https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}`
     try{
-      const feedResponse = await fetch(`https://www.youtube.com/feeds/videos.xml?video_id=${encodeURIComponent(videoId)}`)
-      if(feedResponse.ok){
-        const xml = await feedResponse.text()
-        const publishedMatch = xml.match(/<published>([^<]+)<\/published>/i)
-        if(publishedMatch){
-          const parsedPublished = new Date(publishedMatch[1].trim())
-          if(Number.isFinite(parsedPublished.getTime())){
-            publishedAt = parsedPublished.toISOString()
-          }
-        }
-      }
+      publishedAt = await fetchYouTubePublishDate(videoId) || publishedAt
     }catch(error){
       console.warn('Could not fetch YouTube publish time', error)
     }

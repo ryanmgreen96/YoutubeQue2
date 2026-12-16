@@ -940,11 +940,11 @@ test('saving a video falls back to YouTube oEmbed channel metadata', async () =>
     URL:require('node:url').URL,
     fetch:async(url)=>{
       requestedUrls.push(url)
-      if(url.includes('/feeds/videos.xml')){
+      if(url.includes('/watch?v=')){
         return {
           ok:true,
           async text(){
-            return '<feed><entry><published>2026-12-01T10:00:00+00:00</published></entry></feed>'
+            return '<script>ytInitialPlayerResponse={"microformat":{"playerMicroformatRenderer":{"publishDate":"2026-12-01T10:00:00+00:00"}}}</script>'
           }
         }
       }
@@ -999,7 +999,7 @@ test('saving a video falls back to YouTube oEmbed channel metadata', async () =>
   assert.equal(saved.groupId, '')
   assert.equal(saved.publishedAt, '2026-12-01T10:00:00.000Z')
   assert.equal(requestedUrls.length, 2)
-  assert.match(requestedUrls[0], /youtube\.com\/feeds\/videos\.xml/)
+  assert.match(requestedUrls[0], /youtube\.com\/watch\?v=/)
   assert.match(requestedUrls[1], /youtube\.com\/oembed/)
 })
 
@@ -1012,7 +1012,7 @@ test('saving a video with page metadata still fetches its publication time', asy
       return {
         ok:true,
         async text(){
-          return '<feed><entry><published>2026-12-01T10:00:00+00:00</published></entry></feed>'
+          return '<script>ytInitialPlayerResponse={"microformat":{"playerMicroformatRenderer":{"publishDate":"2026-12-01T10:00:00+00:00"}}}</script>'
         }
       }
     },
@@ -1040,7 +1040,7 @@ test('saving a video with page metadata still fetches its publication time', asy
 
   assert.equal(metadata.publishedAt, '2026-12-01T10:00:00.000Z')
   assert.equal(requestedUrls.length, 1)
-  assert.match(requestedUrls[0], /youtube\.com\/feeds\/videos\.xml/)
+  assert.match(requestedUrls[0], /youtube\.com\/watch\?v=/)
 })
 
 test('saving a YouTube sidebar link prefers the canonical video title and channel', async () => {

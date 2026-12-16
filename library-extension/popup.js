@@ -80,16 +80,21 @@ function sortGroupedVideos(items){
   })
 }
 
-async function fetchVideoPublishedAt(videoId){
-  const response = await fetch(`https://www.youtube.com/feeds/videos.xml?video_id=${encodeURIComponent(videoId)}`)
-  if(!response.ok){
-    throw new Error(`YouTube publish-time lookup failed with status ${response.status}`)
-  }
-  const xml = await response.text()
-  const publishedMatch = xml.match(/<published>([^<]+)<\/published>/i)
-  if(!publishedMatch) return ''
-  const timestamp = Date.parse(publishedMatch[1].trim())
-  return Number.isFinite(timestamp) ? new Date(timestamp).toISOString() : ''
+function fetchVideoPublishedAt(videoId){
+  return new Promise((resolve, reject)=>{
+    chrome.runtime.sendMessage({type:'fetch-video-published-at', videoId}, (response)=>{
+      const runtimeError = chrome.runtime.lastError
+      if(runtimeError){
+        reject(new Error(runtimeError.message))
+        return
+      }
+      if(!response || response.error){
+        reject(new Error(response && response.error ? response.error : 'YouTube did not return a publish time'))
+        return
+      }
+      resolve(typeof response.publishedAt === 'string' ? response.publishedAt : '')
+    })
+  })
 }
 
 async function refreshRecentVideoPublishedAt(){
@@ -104,7 +109,7 @@ async function refreshRecentVideoPublishedAt(){
       && item.videoId
       && item.videoId.indexOf('prime:') !== 0
   })
-  if(!missing.length || typeof fetch !== 'function') return
+  if(!missing.length) return
 
   refreshingPublishedAt = true
   try{
