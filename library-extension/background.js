@@ -288,15 +288,15 @@ function getLinkedVideoMetadata(tab, url){
   return requestPageMessage(tab, {type:'get-youtube-video-link-metadata', url}).catch((error)=>{
     console.warn('Could not read YouTube sidebar video metadata', error)
     return {}
-  }).then((metadata)=>enrichVideoMetadata(url, metadata))
+  }).then((metadata)=>enrichVideoMetadata(url, metadata, true))
 }
 
-async function enrichVideoMetadata(videoUrl, metadata){
+async function enrichVideoMetadata(videoUrl, metadata, preferOembed=false){
   const pageMetadata = metadata && typeof metadata === 'object' ? metadata : {}
   const title = usableVideoTitle(pageMetadata.title)
   const channelUrl = normalizeYouTubeChannelUrl(pageMetadata.channelUrl)
   const channelName = typeof pageMetadata.channelName === 'string' ? pageMetadata.channelName.trim() : ''
-  if(title && channelUrl && channelName) return pageMetadata
+  if(!preferOembed && title && channelUrl && channelName) return pageMetadata
   if(typeof fetch !== 'function') return pageMetadata
 
   try{
@@ -310,11 +310,15 @@ async function enrichVideoMetadata(videoUrl, metadata){
     }
     const fallback = await response.json()
     if(!fallback || typeof fallback !== 'object') throw new Error('YouTube returned invalid fallback metadata')
+    const oembedTitle = usableVideoTitle(fallback.title)
+    const oembedChannelName = typeof fallback.author_name === 'string' ? fallback.author_name.trim() : ''
     return {
       ...pageMetadata,
-      title:title || usableVideoTitle(fallback.title) || pageMetadata.title || '',
-      channelName:channelName || (typeof fallback.author_name === 'string' ? fallback.author_name.trim() : ''),
-      channelUrl:channelUrl || normalizeYouTubeChannelUrl(fallback.author_url)
+      title:(preferOembed ? oembedTitle || title : title || oembedTitle) || pageMetadata.title || '',
+      channelName:(preferOembed ? oembedChannelName || channelName : channelName || oembedChannelName),
+      channelUrl:(preferOembed ? normalizeYouTubeChannelUrl(fallback.author_url) : '')
+        || channelUrl
+        || normalizeYouTubeChannelUrl(fallback.author_url)
     }
   }catch(error){
     console.warn('Could not fetch fallback YouTube video metadata', error)

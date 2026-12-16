@@ -307,6 +307,9 @@ test('adding a video to a group associates its channel with that group', async (
   }
   await context.assignItemToGroup(item)
   assert.equal(context.saved.ytLibraryVideos_v1[0].groupId, 'custom:delta')
+  assert.equal(context.matchesVideoFilter(context.videoItems[0]), false)
+  context.activeFilterId = 'custom:delta'
+  assert.equal(context.matchesVideoFilter(context.videoItems[0]), true)
   assert.deepEqual(Array.from(context.saved.ytVideoChannels_v1[0].memberIds), ['https://www.youtube.com/@source'])
   assert.deepEqual(Array.from(context.saved.ytVideoChannels_v1[1].memberIds), [])
 })
@@ -717,11 +720,23 @@ test('saving a video falls back to YouTube oEmbed channel metadata', async () =>
   assert.match(requestedUrls[0], /youtube\.com\/oembed/)
 })
 
-test('saving a YouTube sidebar link adds its title and channel to Video, not Book', async () => {
+test('saving a YouTube sidebar link prefers the canonical video title and channel', async () => {
   const store = {}
   let onContextMenuClick
   const context = vm.createContext({
     URL:require('node:url').URL,
+    fetch:async()=>{
+      return {
+        ok:true,
+        async json(){
+          return {
+            title:'A reliable recommendation title',
+            author_name:'Sidebar Channel',
+            author_url:'https://www.youtube.com/@sidebar'
+          }
+        }
+      }
+    },
     chrome:{
       runtime:{
         onInstalled:{addListener(){}},
@@ -770,7 +785,7 @@ test('saving a YouTube sidebar link adds its title and channel to Video, not Boo
   await new Promise((resolve)=>setTimeout(resolve, 0))
 
   assert.equal(store.ytLibraryVideos_v1[0].videoId, 'sidebar123')
-  assert.equal(store.ytLibraryVideos_v1[0].title, 'A titled sidebar video')
+  assert.equal(store.ytLibraryVideos_v1[0].title, 'A reliable recommendation title')
   assert.equal(store.ytLibraryVideos_v1[0].channelName, 'Sidebar Channel')
   assert.equal(store.ytLibraryVideos_v1[0].groupId, '')
   assert.equal(store.ytLibraryItems_v1, undefined)

@@ -201,7 +201,7 @@ function renderItems(){
 }
 
 function matchesVideoFilter(item){
-  if(activeFilterId === 'all') return !item.groupId || Boolean(assignmentGroupId)
+  if(activeFilterId === 'all') return !item.groupId
   if(item.groupId) return item.groupId === activeFilterId
   const channel = videoChannels.find((candidate)=>candidate && candidate.id === activeFilterId)
   if(!channel) return false
@@ -225,7 +225,7 @@ function matchesVideoChannel(channel, item, visited){
 }
 
 function matchesLibraryFilter(item){
-  if(activeFilterId === 'all') return !item.groupId || Boolean(assignmentGroupId)
+  if(activeFilterId === 'all') return !item.groupId
   if(activeFilterId === 'ungrouped') return !item.groupId
   return item.groupId === activeFilterId
 }
