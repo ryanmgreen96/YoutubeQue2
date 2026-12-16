@@ -11,6 +11,9 @@
   },
   "permissions": ["contextMenus", "tabs", "storage", "scripting"],
   "host_permissions": ["https://www.youtube.com/*"],
+  "externally_connectable": {
+    "ids": ["heelpenlfkkcapmlhlkfdmbiofoeemjp"]
+  },
   "action": {
     "default_title": "Open Library; right-click for save actions",
     "default_icon": {

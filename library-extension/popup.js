@@ -230,12 +230,38 @@ function matchesLibraryFilter(item){
   return item.groupId === activeFilterId
 }
 
+function normalizeVideoChannelId(channelId){
+  if(typeof channelId !== 'string' || !channelId) return ''
+  if(channelId.startsWith('name:')) return `name:${channelId.slice(5).trim().toLowerCase().replace(/\s+/g, ' ')}`
+  try{
+    const url = new URL(channelId)
+    if(!['youtube.com', 'www.youtube.com', 'm.youtube.com'].includes(url.hostname)) return channelId
+    const path = url.pathname.match(/^\/(@[^/]+|channel\/[^/]+|user\/[^/]+|c\/[^/]+|browse\/UC[^/]+)/)?.[1]
+    return path ? `https://www.youtube.com/${path}` : channelId
+  }catch(e){
+    return channelId
+  }
+}
+
+function getVideoChannelId(item){
+  return [item.channelUrl, item.sourceChannelId, item.channelId]
+    .find((channelId)=>typeof channelId === 'string' && channelId && channelId !== 'uncategorized') || ''
+}
+
 function normalizeVideoGroups(items, groups){
   const customGroups = groups.filter((group)=>group && group.kind === 'custom')
   const groupIds = new Set(customGroups.map((group)=>group.id))
-  const normalizedItems = items.map((item)=>item && item.groupId && !groupIds.has(item.groupId)
-    ? {...item, groupId:''}
-    : item)
+  const normalizedItems = items.map((item)=>{
+    if(!item) return item
+    if(item.groupId && groupIds.has(item.groupId)) return item
+    const channelId = normalizeVideoChannelId(getVideoChannelId(item))
+    const associatedGroup = channelId
+      ? customGroups.find((group)=>Array.isArray(group.memberIds)
+        && group.memberIds.some((memberId)=>normalizeVideoChannelId(memberId) === channelId))
+      : null
+    const groupId = associatedGroup ? associatedGroup.id : ''
+    return item.groupId === groupId ? item : {...item, groupId}
+  })
   return {items:normalizedItems, groups:customGroups}
 }
 
@@ -327,24 +353,6 @@ async function removeLibraryGroup(groupId){
 
 function assignVideoToGroup(item, group){
   return {...item, groupId:group.id}
-}
-
-function normalizeVideoChannelId(channelId){
-  if(typeof channelId !== 'string' || !channelId) return ''
-  if(channelId.startsWith('name:')) return `name:${channelId.slice(5).trim().toLowerCase().replace(/\s+/g, ' ')}`
-  try{
-    const url = new URL(channelId)
-    if(!['youtube.com', 'www.youtube.com', 'm.youtube.com'].includes(url.hostname)) return channelId
-    const path = url.pathname.match(/^\/(@[^/]+|channel\/[^/]+|user\/[^/]+|c\/[^/]+|browse\/UC[^/]+)/)?.[1]
-    return path ? `https://www.youtube.com/${path}` : channelId
-  }catch(e){
-    return channelId
-  }
-}
-
-function getVideoChannelId(item){
-  return [item.channelUrl, item.sourceChannelId, item.channelId]
-    .find((channelId)=>typeof channelId === 'string' && channelId && channelId !== 'uncategorized') || ''
 }
 
 async function assignItemToGroup(item){

@@ -1,6 +1,7 @@
 const LIBRARY_ITEMS_KEY = 'ytLibraryItems_v1'
 const VIDEO_ITEMS_KEY = 'ytLibraryVideos_v1'
 const VIDEO_CHANNELS_KEY = 'ytVideoChannels_v1'
+const QUICK_SAVE_EXTENSION_ID = 'heelpenlfkkcapmlhlkfdmbiofoeemjp'
 
 chrome.runtime.onInstalled.addListener(()=>{
   migrateLegacyYouTubeVideos().catch((error)=>{
@@ -66,6 +67,16 @@ chrome.contextMenus.onClicked.addListener((info, tab)=>{
 if(chrome.runtime.onMessage){
   chrome.runtime.onMessage.addListener((message, sender, sendResponse)=>{
     if(!message || message.type !== 'save-current-tab-to-library') return
+    saveCurrentTabToLibrary().then((saved)=>sendResponse({saved})).catch((error)=>{
+      sendResponse({error:error && error.message ? error.message : 'Could not save the current tab'})
+    })
+    return true
+  })
+}
+
+if(chrome.runtime.onMessageExternal){
+  chrome.runtime.onMessageExternal.addListener((message, sender, sendResponse)=>{
+    if(sender.id !== QUICK_SAVE_EXTENSION_ID || !message || message.type !== 'quick-save-current-tab') return
     saveCurrentTabToLibrary().then((saved)=>sendResponse({saved})).catch((error)=>{
       sendResponse({error:error && error.message ? error.message : 'Could not save the current tab'})
     })

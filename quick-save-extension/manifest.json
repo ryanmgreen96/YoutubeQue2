@@ -1,0 +1,18 @@
+{
+  "manifest_version": 3,
+  "name": "Quick Save to Library",
+  "version": "1.0.0",
+  "description": "Save the current tab to the Library with one click.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAlsh9YJ28sW0g839la2pKdldk6RcRJdpNHnsTAGw3DV3irLbkpJxPJpOyrb5x2l+6xM1DRjs1/5DMX6CBeSXsYRbrAWCxcGMJiw1jzfEXxs91ATq0cPgTckKlRaMJO/bPCSXKG+GUTzlb0owCVEA1nvRXmMwW0TwWf0TBEGmU5R5G1GmzEMmubCuir3ElIF4zhQGnZtTrQg/dUpHl+HM5iwDd8jLaMc1k3RNJDJ1i8a1UP33Qvf+m3IVwlTLwELZ87y16nLI+0d6ltL0AtLSSsKt7UtACAcBvyTQ73kSmx0pYd8urnKOlv5mlGe6bGTKbNGgoPOoOMjo8QxQIDAQAB",
+  "permissions": ["management"],
+  "action": {
+    "default_title": "Save current tab to Library",
+    "default_icon": {
+      "16": "icons/save-16.png",
+      "32": "icons/save-32.png"
+    }
+  },
+  "background": {
+    "service_worker": "background.js"
+  }
+}

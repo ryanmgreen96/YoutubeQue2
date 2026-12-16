@@ -1,5 +1,6 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
+const crypto = require('node:crypto')
 const fs = require('node:fs')
 const path = require('node:path')
 const vm = require('node:vm')
@@ -69,6 +70,57 @@ test('rebuildContextMenus creates page and extension-icon save actions', () => {
   assert.equal(menus[1].id, 'save-current-tab')
   assert.equal(menus[1].title, 'Save current tab to Library')
   assert.deepEqual(Array.from(menus[1].contexts), ['action'])
+})
+
+test('Quick Save toolbar icon sends save requests to the Library extension', () => {
+  const quickSaveDirectory = path.join(__dirname, '..', '..', 'quick-save-extension')
+  const quickSaveSource = fs.readFileSync(path.join(quickSaveDirectory, 'background.js'), 'utf8')
+  const quickSaveManifest = JSON.parse(fs.readFileSync(path.join(quickSaveDirectory, 'manifest.json'), 'utf8'))
+  const libraryManifest = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'manifest.json'), 'utf8'))
+  const publicKey = Buffer.from(quickSaveManifest.key, 'base64')
+  const digest = crypto.createHash('sha256').update(publicKey).digest().subarray(0, 16)
+  const quickSaveId = Array.from(digest)
+    .map((byte)=>byte.toString(16).padStart(2, '0'))
+    .join('')
+    .split('')
+    .map((hex)=>String.fromCharCode(97 + parseInt(hex, 16)))
+    .join('')
+  const sentMessages = []
+  const badgeEvents = []
+  let onActionClick
+  const context = vm.createContext({
+    chrome:{
+      action:{
+        onClicked:{addListener(callback){ onActionClick = callback }},
+        setBadgeBackgroundColor(options){ badgeEvents.push(['color', options.color]) },
+        setBadgeText(options){ badgeEvents.push(['badge', options.text]) },
+        setTitle(options){ badgeEvents.push(['title', options.title]) }
+      },
+      management:{
+        getAll(callback){
+          callback([{id:'library-extension-id', name:'Library', type:'extension', enabled:true}])
+        }
+      },
+      runtime:{
+        lastError:null,
+        sendMessage(extensionId, message, callback){
+          sentMessages.push({extensionId, message})
+          callback({saved:{kind:'video', channelName:'Creator'}})
+        }
+      }
+    }
+  })
+  vm.runInContext(quickSaveSource, context)
+
+  onActionClick({id:3, url:'https://example.com'})
+
+  assert.equal(quickSaveManifest.permissions.includes('management'), true)
+  assert.equal(libraryManifest.externally_connectable.ids.includes(quickSaveId), true)
+  assert.equal(sentMessages.length, 1)
+  assert.equal(sentMessages[0].extensionId, 'library-extension-id')
+  assert.equal(sentMessages[0].message.type, 'quick-save-current-tab')
+  assert.equal(badgeEvents.some(([kind, value])=>kind === 'badge' && value === '✓'), true)
+  assert.equal(badgeEvents.some(([kind, value])=>kind === 'title' && value === 'Saved to Creator'), true)
 })
 
 test('YouTube recommendation metadata reads the channel link from the video card', () => {
@@ -249,14 +301,77 @@ test('the popup save action saves the active video without creating a channel gr
   assert.equal(badgeEvents.some(([kind, value])=>kind === 'title' && value === 'Saved to Dr Octavia Cox'), true)
 })
 
+test('the Quick Save companion saves the active tab into the Library', async () => {
+  const store = {}
+  let onExternalMessage
+  const context = vm.createContext({
+    URL:require('node:url').URL,
+    chrome:{
+      runtime:{
+        onInstalled:{addListener(){}},
+        onStartup:{addListener(){}},
+        onMessageExternal:{addListener(callback){ onExternalMessage = callback }},
+        lastError:null
+      },
+      storage:{
+        onChanged:{addListener(){}},
+        local:{
+          async get(defaults){
+            return {...defaults, ...store}
+          },
+          async set(values){
+            Object.assign(store, values)
+          }
+        }
+      },
+      contextMenus:{onClicked:{addListener(){}}, removeAll(){}, create(){}},
+      tabs:{
+        async query(){
+          return [{id:15, url:'https://example.com/quick-save', title:'Quick-saved page'}]
+        }
+      },
+      action:{
+        async setBadgeBackgroundColor(){},
+        async setBadgeText(){},
+        async setTitle(){}
+      }
+    }
+  })
+  vm.runInContext(backgroundSource, context)
+
+  assert.equal(onExternalMessage(
+    {type:'quick-save-current-tab'},
+    {id:'not-the-quick-save-extension'},
+    ()=>{}
+  ), undefined)
+  assert.equal(store.ytLibraryItems_v1, undefined)
+
+  const response = await new Promise((resolve)=>{
+    const keepAlive = onExternalMessage(
+      {type:'quick-save-current-tab'},
+      {id:'heelpenlfkkcapmlhlkfdmbiofoeemjp'},
+      resolve
+    )
+    assert.equal(keepAlive, true)
+  })
+
+  assert.equal(response.saved.kind, 'book')
+  assert.equal(store.ytLibraryItems_v1[0].url, 'https://example.com/quick-save')
+  assert.equal(store.ytLibraryItems_v1[0].title, 'Quick-saved page')
+})
+
 test('adding a video to a group associates its channel with that group', async () => {
   const popupSource = fs.readFileSync(path.join(__dirname, '..', 'popup.js'), 'utf8')
   const filterStart = popupSource.indexOf('function matchesVideoFilter')
   const filterEnd = popupSource.indexOf('function matchesLibraryFilter', filterStart)
+  const channelHelpersStart = popupSource.indexOf('function normalizeVideoChannelId')
+  const channelHelpersEnd = popupSource.indexOf('function normalizeVideoGroups', channelHelpersStart)
   const assignStart = popupSource.indexOf('function assignVideoToGroup')
   const assignEnd = popupSource.indexOf('\nasync function removeSavedItem', assignStart)
   assert.notEqual(filterStart, -1)
   assert.notEqual(filterEnd, -1)
+  assert.notEqual(channelHelpersStart, -1)
+  assert.notEqual(channelHelpersEnd, -1)
   assert.notEqual(assignStart, -1)
   assert.notEqual(assignEnd, -1)
   const context = vm.createContext({
@@ -296,7 +411,9 @@ test('adding a video to a group associates its channel with that group', async (
     saved:{}
   })
   vm.runInContext(
-    popupSource.slice(filterStart, filterEnd) + popupSource.slice(assignStart, assignEnd),
+    popupSource.slice(filterStart, filterEnd)
+      + popupSource.slice(channelHelpersStart, channelHelpersEnd)
+      + popupSource.slice(assignStart, assignEnd),
     context
   )
   const item = {
@@ -314,30 +431,47 @@ test('adding a video to a group associates its channel with that group', async (
   assert.deepEqual(Array.from(context.saved.ytVideoChannels_v1[1].memberIds), [])
 })
 
-test('legacy automatic channel groups are removed without regrouping their videos', () => {
+test('legacy groups are removed while manually-associated channels are regrouped', () => {
   const popupSource = fs.readFileSync(path.join(__dirname, '..', 'popup.js'), 'utf8')
   const start = popupSource.indexOf('function normalizeVideoGroups')
   const end = popupSource.indexOf('\nfunction renderData', start)
+  const channelHelpersStart = popupSource.indexOf('function normalizeVideoChannelId')
+  const channelHelpersEnd = popupSource.indexOf('function normalizeVideoGroups', channelHelpersStart)
   assert.notEqual(start, -1)
   assert.notEqual(end, -1)
-  const context = vm.createContext({})
-  vm.runInContext(popupSource.slice(start, end), context)
+  assert.notEqual(channelHelpersStart, -1)
+  assert.notEqual(channelHelpersEnd, -1)
+  const context = vm.createContext({URL:require('node:url').URL})
+  vm.runInContext(
+    popupSource.slice(channelHelpersStart, channelHelpersEnd) + popupSource.slice(start, end),
+    context
+  )
 
   const videos = [
     {id:'legacy', channelId:'channel-1', groupId:'channel-1'},
     {id:'kept', channelId:'channel-2', groupId:'custom:group'},
+    {
+      id:'associated',
+      channelId:'https://www.youtube.com/@creator/videos',
+      groupId:''
+    },
     {id:'unknown', channelId:'uncategorized'}
   ]
   const normalized = context.normalizeVideoGroups(videos, [
     {id:'channel-1', kind:'channel'},
-    {id:'custom:group', kind:'custom', memberIds:['channel-2']}
+    {
+      id:'custom:group',
+      kind:'custom',
+      memberIds:['channel-2', 'https://www.youtube.com/@creator']
+    }
   ])
 
   assert.equal(normalized.groups.length, 1)
   assert.equal(normalized.groups[0].id, 'custom:group')
   assert.equal(normalized.items[0].groupId, '')
   assert.equal(normalized.items[1].groupId, 'custom:group')
-  assert.equal(normalized.items[2].groupId, undefined)
+  assert.equal(normalized.items[2].groupId, 'custom:group')
+  assert.equal(normalized.items[3].groupId, '')
 })
 
 test('a saved video with channel metadata does not create an automatic group', async () => {
