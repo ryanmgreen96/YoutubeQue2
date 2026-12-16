@@ -15,6 +15,35 @@ assert.notEqual(end, -1)
 const context = vm.createContext({})
 vm.runInContext(backgroundSource.slice(start, end), context)
 
+test('Prime Video URLs are saved as videos with a stable provider identity', async () => {
+  const store = {}
+  const primeContext = vm.createContext({
+    URL:require('node:url').URL,
+    chrome:{
+      runtime:{onInstalled:{addListener(){}},onStartup:{addListener(){}}},
+      storage:{
+        local:{
+          async get(defaults){ return {...defaults, ...store} },
+          async set(values){ Object.assign(store, values) }
+        }
+      },
+      contextMenus:{onClicked:{addListener(){}},removeAll(){},create(){}}
+    }
+  })
+  vm.runInContext(backgroundSource, primeContext)
+
+  const saved = await primeContext.savePrimeVideo(
+    'https://www.primevideo.com/region/na/detail/0RZDRRR46MYHPSQE8MNH0HQKZ8',
+    'Prime Video: The Hobbit: An Unexpected Journey'
+  )
+
+  assert.equal(saved.channelId, 'provider:prime-video')
+  assert.equal(saved.channelName, 'Prime Video')
+  assert.equal(saved.title, 'The Hobbit: An Unexpected Journey')
+  assert.equal(store.ytLibraryVideos_v1[0].url, 'https://www.primevideo.com/region/na/detail/0RZDRRR46MYHPSQE8MNH0HQKZ8')
+  assert.equal(store.ytLibraryItems_v1, undefined)
+})
+
 test('upsertSavedLibraryItem adds new pages to the front of the Library', () => {
   const existing = [{id:'old', url:'https://example.com/old'}]
   const added = {id:'new', url:'https://example.com/new'}

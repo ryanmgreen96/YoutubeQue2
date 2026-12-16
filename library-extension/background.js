@@ -49,6 +49,13 @@ chrome.contextMenus.onClicked.addListener((info, tab)=>{
   }
 
   const targetUrl = info.linkUrl || info.pageUrl || (tab && tab.url) || ''
+  if(isPrimeUrl(targetUrl)){
+    const title = typeof info.selectionText === 'string' ? info.selectionText.trim() : ''
+    savePrimeVideo(targetUrl, title || (tab && tab.title) || '')
+      .then(showSavedFeedback)
+      .catch((error)=>console.error('Could not save Prime Video link to Library', error))
+    return
+  }
   if(isYouTubeVideoUrl(targetUrl)){
     const save = info.linkUrl
       ? saveLinkedVideo(tab, targetUrl, info)
@@ -92,8 +99,11 @@ async function saveCurrentTabToLibrary(tab, closeAfterSave=false){
     throw new Error('Could not read the current tab')
   }
   const isVideo = isYouTubeVideoUrl(activeTab.url)
+  const isPrimeVideo = isPrimeUrl(activeTab.url)
   let saved
-  if(isVideo){
+  if(isPrimeVideo){
+    saved = await savePrimeVideo(activeTab.url, activeTab.title || '')
+  }else if(isVideo){
     saved = await saveCurrentVideo(activeTab)
   }else{
     saved = await saveLibraryItem(activeTab.url, activeTab.title || '')
@@ -102,8 +112,8 @@ async function saveCurrentTabToLibrary(tab, closeAfterSave=false){
     if(typeof activeTab.id !== 'number') throw new Error('Could not close the saved tab')
     await chrome.tabs.remove(activeTab.id)
   }
-  await showSavedFeedback(isVideo ? saved : null)
-  if(isVideo){
+  await showSavedFeedback(isPrimeVideo || isVideo ? saved : null)
+  if(isPrimeVideo || isVideo){
     return {
       kind:'video',
       title:saved.title,
@@ -204,6 +214,59 @@ async function saveLinkedVideo(tab, url, info){
   const metadata = await getLinkedVideoMetadata(tab, url)
   const selectionTitle = typeof info.selectionText === 'string' ? info.selectionText.trim() : ''
   return saveYouTubeVideo(url, metadata, selectionTitle)
+}
+
+async function savePrimeVideo(rawUrl, fallbackTitle=''){
+  let parsedUrl
+  try{
+    parsedUrl = new URL(rawUrl)
+  }catch(e){
+    throw new Error('This Prime Video page does not have a valid URL')
+  }
+  if(!isPrimeUrl(parsedUrl)){
+    throw new Error('This page is not on Prime Video')
+  }
+
+  const result = await chrome.storage.local.get({
+    [VIDEO_ITEMS_KEY]: [],
+    [VIDEO_CHANNELS_KEY]: []
+  })
+  const videos = Array.isArray(result[VIDEO_ITEMS_KEY]) ? result[VIDEO_ITEMS_KEY] : []
+  const channels = Array.isArray(result[VIDEO_CHANNELS_KEY])
+    ? result[VIDEO_CHANNELS_KEY].filter((group)=>group && group.kind === 'custom')
+    : []
+  const channelId = 'provider:prime-video'
+  const channelName = 'Prime Video'
+  const associatedGroup = channels.find((group)=>Array.isArray(group.memberIds)
+    && group.memberIds.some((memberId)=>normalizeVideoChannelId(memberId) === channelId))
+  const detailId = parsedUrl.pathname.match(/\/detail\/([^/?]+)/)?.[1]
+    || parsedUrl.pathname.match(/\/(storefront|offers\/[^/?]+)/)?.[1]
+    || parsedUrl.hostname
+  const videoId = `prime:${detailId}`
+  const existingVideo = videos.find((video)=>video && (
+    video.videoId === videoId || video.url === parsedUrl.href
+  ))
+  const previousGroup = existingVideo && channels.find((group)=>group.id === existingVideo.groupId)
+  const title = cleanPrimeTitle(fallbackTitle)
+    || fallbackTitleFromUrl(parsedUrl.href)
+  const item = {
+    id:uid(),
+    videoId,
+    url:parsedUrl.href,
+    title,
+    created:new Date().toISOString(),
+    channelId,
+    channelName,
+    channelUrl:'https://www.primevideo.com/',
+    sourceChannelId:channelId,
+    groupId:associatedGroup ? associatedGroup.id : (previousGroup ? previousGroup.id : '')
+  }
+  const updatedVideos = upsertSavedLibraryItem(videos, item)
+  await chrome.storage.local.set({
+    [VIDEO_ITEMS_KEY]:updatedVideos.items,
+    [VIDEO_CHANNELS_KEY]:channels
+  })
+  return item
 }
 
 async function saveYouTubeVideo(rawUrl, metadata, fallbackTitle=''){
@@ -388,6 +451,41 @@ function isArchivePage(tab){
     return hostname === 'archive.org' || hostname.endsWith('.archive.org')
   }catch(e){
     return false
+  }
+}
+
+function isPrimeUrl(rawUrl){
+  try{
+    const url = typeof rawUrl === 'string' ? new URL(rawUrl) : rawUrl
+    const hostname = url.hostname.toLowerCase()
+    return hostname === 'primevideo.com'
+      || hostname === 'www.primevideo.com'
+      || hostname.endsWith('.primevideo.com')
+  }catch(e){
+    return false
+  }
+}
+
+function cleanPrimeTitle(title){
+  if(typeof title !== 'string') return ''
+  return title
+    .replace(/^\s*Prime Video\s*:\s*/i, '')
+    .replace(/\s*[\u2013-]\s*(?:Prime Video|Watch.*)$/i, '')
+    .trim()
+}
+
+function normalizeVideoChannelId(channelId){
+  if(typeof channelId !== 'string' || !channelId) return ''
+  if(channelId.startsWith('name:')) return `name:${channelId.slice(5).trim().toLowerCase().replace(/\s+/g, ' ')}`
+  try{
+    const url = new URL(channelId)
+    if(!['youtube.com', 'www.youtube.com', 'm.youtube.com'].includes(url.hostname)){
+      return channelId
+    }
+    const path = url.pathname.match(/^\/(@[^/]+|channel\/[^/]+|user\/[^/]+|c\/[^/]+|browse\/UC[^/]+)/)?.[1]
+    return path ? `https://www.youtube.com/${path}` : channelId
+  }catch(e){
+    return channelId
   }
 }
 
