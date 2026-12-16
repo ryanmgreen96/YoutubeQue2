@@ -30,6 +30,7 @@ let libraryGroups = []
 let videoItems = []
 let videoChannels = []
 let holdTriggered = false
+let refreshingPublishedAt = false
 
 function setStatus(message, isError=false){
   statusElement.textContent = message
@@ -77,6 +78,68 @@ function sortGroupedVideos(items){
   return items.slice().sort((left, right)=>{
     return effectiveTimestamp(right) - effectiveTimestamp(left)
   })
+}
+
+async function fetchVideoPublishedAt(videoId){
+  const response = await fetch(`https://www.youtube.com/feeds/videos.xml?video_id=${encodeURIComponent(videoId)}`)
+  if(!response.ok){
+    throw new Error(`YouTube publish-time lookup failed with status ${response.status}`)
+  }
+  const xml = await response.text()
+  const publishedMatch = xml.match(/<published>([^<]+)<\/published>/i)
+  if(!publishedMatch) return ''
+  const timestamp = Date.parse(publishedMatch[1].trim())
+  return Number.isFinite(timestamp) ? new Date(timestamp).toISOString() : ''
+}
+
+async function refreshRecentVideoPublishedAt(){
+  if(refreshingPublishedAt) return
+  const cutoff = Date.now() - (60 * 24 * 60 * 60 * 1000)
+  const missing = videoItems.filter((item)=>{
+    const savedAt = typeof item.created === 'string' ? Date.parse(item.created) : NaN
+    return !item.publishedAt
+      && Number.isFinite(savedAt)
+      && savedAt >= cutoff
+      && typeof item.videoId === 'string'
+      && item.videoId
+      && item.videoId.indexOf('prime:') !== 0
+  })
+  if(!missing.length || typeof fetch !== 'function') return
+
+  refreshingPublishedAt = true
+  try{
+    const updates = new Map()
+    for(let index = 0; index < missing.length; index += 4){
+      const batch = missing.slice(index, index + 4)
+      const results = await Promise.all(batch.map(async(item)=>{
+        try{
+          const publishedAt = await fetchVideoPublishedAt(item.videoId)
+          return publishedAt ? [item.id, publishedAt] : null
+        }catch(error){
+          console.warn(`Could not look up publish time for “${item.title || item.videoId}”`, error)
+          return null
+        }
+      }))
+      results.filter(Boolean).forEach(([id, publishedAt])=>updates.set(id, publishedAt))
+    }
+    if(!updates.size) return
+
+    const stored = await chrome.storage.local.get({[VIDEO_ITEMS_KEY]:[]})
+    const latestItems = Array.isArray(stored[VIDEO_ITEMS_KEY]) ? stored[VIDEO_ITEMS_KEY] : []
+    let changed = false
+    const updatedItems = latestItems.map((item)=>{
+      const publishedAt = updates.get(item.id)
+      if(!publishedAt || item.publishedAt) return item
+      changed = true
+      return {...item, publishedAt}
+    })
+    if(!changed) return
+    await chrome.storage.local.set({[VIDEO_ITEMS_KEY]:updatedItems})
+    videoItems = updatedItems
+    render()
+  }finally{
+    refreshingPublishedAt = false
+  }
 }
 
 function render(){
@@ -298,7 +361,7 @@ function renderItems(){
 }
 
 function matchesVideoFilter(item){
-  if(activeFilterId === 'all') return true
+  if(activeFilterId === 'all') return !item.groupId
   if(item.groupId) return item.groupId === activeFilterId
   const channel = videoChannels.find((candidate)=>candidate && candidate.id === activeFilterId)
   if(!channel) return false
@@ -392,6 +455,9 @@ async function loadLibrary(){
     result[VIDEO_CHANNELS_KEY] = normalized.groups
   }
   renderData(result)
+  refreshRecentVideoPublishedAt().catch((error)=>{
+    console.error('Could not update saved video publish times', error)
+  })
 }
 
 async function createFilter(){

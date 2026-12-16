@@ -541,6 +541,35 @@ test('adding a video to a group associates its channel with that group', async (
   assert.deepEqual(Array.from(context.saved.ytVideoChannels_v1[1].memberIds), [])
 })
 
+test('grouped videos sort recent publications by publish time and older ones by save time', () => {
+  const popupSource = fs.readFileSync(path.join(__dirname, '..', 'popup.js'), 'utf8')
+  const start = popupSource.indexOf('function sortGroupedVideos')
+  const end = popupSource.indexOf('\nasync function fetchVideoPublishedAt', start)
+  assert.notEqual(start, -1)
+  assert.notEqual(end, -1)
+  const context = vm.createContext({})
+  vm.runInContext(popupSource.slice(start, end), context)
+  const now = Date.now()
+  const item = (id, publishedDaysAgo, savedDaysAgo)=>({
+    id,
+    publishedAt:new Date(now - publishedDaysAgo * 86400000).toISOString(),
+    created:new Date(now - savedDaysAgo * 86400000).toISOString()
+  })
+  const sorted = context.sortGroupedVideos([
+    item('recent-older', 8, 1),
+    item('recent-newer', 3, 5),
+    item('old-saved-recently', 90, 1),
+    item('old-saved-earlier', 100, 10)
+  ])
+
+  assert.deepEqual(Array.from(sorted, (video)=>video.id), [
+    'old-saved-recently',
+    'recent-newer',
+    'recent-older',
+    'old-saved-earlier'
+  ])
+})
+
 test('legacy groups are removed while manually-associated channels are regrouped', () => {
   const popupSource = fs.readFileSync(path.join(__dirname, '..', 'popup.js'), 'utf8')
   const start = popupSource.indexOf('function normalizeVideoGroups')
@@ -911,6 +940,14 @@ test('saving a video falls back to YouTube oEmbed channel metadata', async () =>
     URL:require('node:url').URL,
     fetch:async(url)=>{
       requestedUrls.push(url)
+      if(url.includes('/feeds/videos.xml')){
+        return {
+          ok:true,
+          async text(){
+            return '<feed><entry><published>2026-12-01T10:00:00+00:00</published></entry></feed>'
+          }
+        }
+      }
       return {
         ok:true,
         async json(){
@@ -960,8 +997,50 @@ test('saving a video falls back to YouTube oEmbed channel metadata', async () =>
   assert.equal(saved.channelName, 'oEmbed Creator')
   assert.equal(saved.channelUrl, 'https://www.youtube.com/@oembedcreator')
   assert.equal(saved.groupId, '')
+  assert.equal(saved.publishedAt, '2026-12-01T10:00:00.000Z')
+  assert.equal(requestedUrls.length, 2)
+  assert.match(requestedUrls[0], /youtube\.com\/feeds\/videos\.xml/)
+  assert.match(requestedUrls[1], /youtube\.com\/oembed/)
+})
+
+test('saving a video with page metadata still fetches its publication time', async () => {
+  const requestedUrls = []
+  const context = vm.createContext({
+    URL:require('node:url').URL,
+    fetch:async(url)=>{
+      requestedUrls.push(url)
+      return {
+        ok:true,
+        async text(){
+          return '<feed><entry><published>2026-12-01T10:00:00+00:00</published></entry></feed>'
+        }
+      }
+    },
+    chrome:{
+      runtime:{
+        onInstalled:{addListener(){}},
+        onStartup:{addListener(){}},
+        onMessage:{addListener(){}},
+        onMessageExternal:{addListener(){}},
+        lastError:null
+      },
+      contextMenus:{onClicked:{addListener(){}},removeAll(){},create(){}}
+    }
+  })
+  vm.runInContext(backgroundSource, context)
+
+  const metadata = await context.enrichVideoMetadata(
+    'https://www.youtube.com/watch?v=recent123',
+    {
+      title:'Recent video',
+      channelName:'Creator',
+      channelUrl:'https://www.youtube.com/@creator'
+    }
+  )
+
+  assert.equal(metadata.publishedAt, '2026-12-01T10:00:00.000Z')
   assert.equal(requestedUrls.length, 1)
-  assert.match(requestedUrls[0], /youtube\.com\/oembed/)
+  assert.match(requestedUrls[0], /youtube\.com\/feeds\/videos\.xml/)
 })
 
 test('saving a YouTube sidebar link prefers the canonical video title and channel', async () => {

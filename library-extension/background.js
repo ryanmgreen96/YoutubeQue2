@@ -371,16 +371,15 @@ async function enrichVideoMetadata(videoUrl, metadata, preferOembed=false){
   const title = usableVideoTitle(pageMetadata.title)
   const channelUrl = normalizeYouTubeChannelUrl(pageMetadata.channelUrl)
   const channelName = typeof pageMetadata.channelName === 'string' ? pageMetadata.channelName.trim() : ''
-  if(!preferOembed && title && channelUrl && channelName) return pageMetadata
   if(typeof fetch !== 'function') return pageMetadata
 
+  let publishedAt = typeof pageMetadata.publishedAt === 'string'
+    ? pageMetadata.publishedAt
+    : ''
   try{
     const videoId = getYouTubeVideoId(new URL(videoUrl))
     if(!videoId) return pageMetadata
     const canonicalUrl = `https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}`
-    let publishedAt = typeof pageMetadata.publishedAt === 'string'
-      ? pageMetadata.publishedAt
-      : ''
     try{
       const feedResponse = await fetch(`https://www.youtube.com/feeds/videos.xml?video_id=${encodeURIComponent(videoId)}`)
       if(feedResponse.ok){
@@ -395,6 +394,9 @@ async function enrichVideoMetadata(videoUrl, metadata, preferOembed=false){
       }
     }catch(error){
       console.warn('Could not fetch YouTube publish time', error)
+    }
+    if(!preferOembed && title && channelUrl && channelName){
+      return {...pageMetadata, publishedAt}
     }
     const response = await fetch(`https://www.youtube.com/oembed?url=${encodeURIComponent(canonicalUrl)}&format=json`)
     if(!response.ok){
@@ -416,7 +418,7 @@ async function enrichVideoMetadata(videoUrl, metadata, preferOembed=false){
     }
   }catch(error){
     console.warn('Could not fetch fallback YouTube video metadata', error)
-    return pageMetadata
+    return {...pageMetadata, publishedAt}
   }
 }
 
