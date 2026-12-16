@@ -93,6 +93,10 @@ function getYouTubeVideoLinkMetadata(targetUrl){
 
   const renderer = getYouTubeVideoCard(link, targetVideoId)
   const titleNode = renderer && [
+    'a.yt-lockup-metadata-view-model__title-link',
+    '.yt-lockup-metadata-view-model__title',
+    'h3 a[href]',
+    'h3',
     '#video-title',
     'a#video-title-link',
     'yt-formatted-string#video-title',
@@ -101,6 +105,7 @@ function getYouTubeVideoLinkMetadata(targetUrl){
   const title = [
     titleNode?.textContent,
     titleNode?.getAttribute('title'),
+    titleNode?.getAttribute('aria-label'),
     link.getAttribute('title'),
     link.getAttribute('aria-label'),
     link.querySelector('#video-title')?.textContent,

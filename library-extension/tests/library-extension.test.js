@@ -180,6 +180,46 @@ test('YouTube recommendation metadata reads the channel link from the video card
   assert.equal(context.cleanYouTubeChannelName('Creator Channel • 1.2M views'), 'Creator Channel')
 })
 
+test('YouTube compact sidebar metadata reads the video title from its lockup link', () => {
+  const titleNode = {
+    textContent:'A compact sidebar video title',
+    getAttribute(name){ return name === 'title' ? 'A compact sidebar video title' : '' }
+  }
+  const channelLink = {
+    href:'https://www.youtube.com/@compactcreator/videos',
+    textContent:'Compact Creator',
+    getAttribute(){ return '' }
+  }
+  let renderer
+  const videoLink = {
+    href:'https://www.youtube.com/watch?v=compact123',
+    textContent:'',
+    getAttribute(){ return '' },
+    querySelector(){ return null },
+    closest(){ return renderer }
+  }
+  renderer = {
+    querySelector(selector){
+      return selector === 'a.yt-lockup-metadata-view-model__title-link' ? titleNode : null
+    },
+    querySelectorAll(){
+      return [videoLink, channelLink]
+    }
+  }
+  const context = vm.createContext({
+    URL:require('node:url').URL,
+    location:{origin:'https://www.youtube.com'},
+    document:{querySelectorAll(){ return [videoLink, channelLink] }},
+    chrome:{runtime:{onMessage:{addListener(){}}}}
+  })
+  vm.runInContext(contentScriptSource, context)
+
+  const metadata = context.getYouTubeVideoLinkMetadata('https://www.youtube.com/watch?v=compact123')
+
+  assert.equal(metadata.title, 'A compact sidebar video title')
+  assert.equal(metadata.channelName, 'Compact Creator')
+})
+
 test('Ctrl-saving the active tab saves it before closing it', async () => {
   const store = {}
   const closedTabs = []
@@ -362,6 +402,43 @@ test('the Quick Save companion saves the active tab into the Library', async () 
   assert.equal(response.saved.kind, 'book')
   assert.equal(store.ytLibraryItems_v1[0].url, 'https://example.com/quick-save')
   assert.equal(store.ytLibraryItems_v1[0].title, 'Quick-saved page')
+})
+
+test('Quick Save clears the error badge and exposes the cause in its tooltip', () => {
+  const badgeEvents = []
+  let onActionClick
+  let clearTimeoutCallback
+  const context = vm.createContext({
+    console:{error(){}},
+    setTimeout(callback, delay){
+      assert.equal(delay, 5000)
+      clearTimeoutCallback = callback
+      return 1
+    },
+    clearTimeout(){},
+    chrome:{
+      action:{
+        onClicked:{addListener(callback){ onActionClick = callback }},
+        setBadgeBackgroundColor(options){ badgeEvents.push(['color', options.color]) },
+        setBadgeText(options){ badgeEvents.push(['badge', options.text]) },
+        setTitle(options){ badgeEvents.push(['title', options.title]) }
+      },
+      management:{getAll(callback){ callback([]) }},
+      runtime:{lastError:null}
+    }
+  })
+  vm.runInContext(
+    fs.readFileSync(path.join(__dirname, '..', '..', 'quick-save-extension', 'background.js'), 'utf8'),
+    context
+  )
+
+  onActionClick()
+
+  assert.equal(badgeEvents.some(([kind, value])=>kind === 'badge' && value === '!'), true)
+  assert.equal(badgeEvents.some(([kind, value])=>kind === 'title' && value.includes('Enable the Library extension')), true)
+  clearTimeoutCallback()
+  assert.equal(badgeEvents.some(([kind, value])=>kind === 'badge' && value === ''), true)
+  assert.equal(badgeEvents.some(([kind, value])=>kind === 'title' && value === 'Save current tab to Library'), true)
 })
 
 test('adding a video to a group associates its channel with that group', async () => {
