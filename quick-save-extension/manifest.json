@@ -3,7 +3,7 @@
   "name": "Quick Save to Library",
   "version": "1.0.0",
   "description": "Save the current tab to the Library with one click.",
-  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAlsh9YJ28sW0g839la2pKdldk6RcRJdpNHnsTAGw3DV3irLbkpJxPJpOyrb5x2l+6xM1DRjs1/5DMX6CBeSXsYRbrAWCxcGMJiw1jzfEXxs91ATq0cPgTckKlRaMJO/bPCSXKG+GUTzlb0owCVEA1nvRXmMwW0TwWf0TBEGmU5R5G1GmzEMmubCuir3ElIF4zhQGnZtTrQg/dUpHl+HM5iwDd8jLaMc1k3RNJDJ1i8a1UP33Qvf+m3IVwlTLwELZ87y16nLI+0d6ltL0AtLSSsKt7UtACAcBvyTQ73kSmx0pYd8urnKOlv5mlGe6bGTKbNGgoPOoOMjo8QxQIDAQAB",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA480gVr1iFKMYn35PuXYCevrJTQV+Ip5aHgVjKb/r2tNf7VaEM8AkinKYsz/XjYPcw2RoUv25NkPOlw+h35uJfWdHeRqKxRJ4t2pzuQk30xwp03Hway1Dl7nn2Ynlqe/VCirDhEfkMIZk2o7UnFoHQlq5BQgW0fKaejULBQBypL7BQKCtPB2MOLheS0MkLjQIdOCL5OCt9S9/jFtzt20oTsy7aAP5h95sxcAX0tQldq12l1YUCSUmymmbwNSxW149/fdOAnVsZzth4F95D+9SPKL/glUK5FpO1tibK1WLIESiMPSEX3pI8NY3nZBkiWJP/EONle0h9/raStK2tjiCuQIDAQAB",
   "permissions": ["management"],
   "action": {
     "default_title": "Save current tab to Library",

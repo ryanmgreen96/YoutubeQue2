@@ -78,6 +78,10 @@ test('Quick Save toolbar icon sends save requests to the Library extension', () 
   const quickSaveManifest = JSON.parse(fs.readFileSync(path.join(quickSaveDirectory, 'manifest.json'), 'utf8'))
   const libraryManifest = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'manifest.json'), 'utf8'))
   const publicKey = Buffer.from(quickSaveManifest.key, 'base64')
+  assert.equal(quickSaveManifest.key, publicKey.toString('base64'))
+  const parsedPublicKey = crypto.createPublicKey({key:publicKey, format:'der', type:'spki'})
+  assert.equal(parsedPublicKey.asymmetricKeyType, 'rsa')
+  assert.equal(parsedPublicKey.asymmetricKeyDetails.modulusLength, 2048)
   const digest = crypto.createHash('sha256').update(publicKey).digest().subarray(0, 16)
   const quickSaveId = Array.from(digest)
     .map((byte)=>byte.toString(16).padStart(2, '0'))
@@ -349,7 +353,7 @@ test('the Quick Save companion saves the active tab into the Library', async () 
   const response = await new Promise((resolve)=>{
     const keepAlive = onExternalMessage(
       {type:'quick-save-current-tab'},
-      {id:'heelpenlfkkcapmlhlkfdmbiofoeemjp'},
+      {id:'hjnckbkecjcjepgnjikoogaceofgcioh'},
       resolve
     )
     assert.equal(keepAlive, true)

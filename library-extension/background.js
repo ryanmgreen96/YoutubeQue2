@@ -1,7 +1,7 @@
 const LIBRARY_ITEMS_KEY = 'ytLibraryItems_v1'
 const VIDEO_ITEMS_KEY = 'ytLibraryVideos_v1'
 const VIDEO_CHANNELS_KEY = 'ytVideoChannels_v1'
-const QUICK_SAVE_EXTENSION_ID = 'heelpenlfkkcapmlhlkfdmbiofoeemjp'
+const QUICK_SAVE_EXTENSION_ID = 'hjnckbkecjcjepgnjikoogaceofgcioh'
 
 chrome.runtime.onInstalled.addListener(()=>{
   migrateLegacyYouTubeVideos().catch((error)=>{
