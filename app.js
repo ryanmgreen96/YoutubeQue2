@@ -101,6 +101,7 @@ const CARBS_COLORS = [
 function carbsColorInfo(colorId){ return CARBS_COLORS.find((c)=>c.id===colorId) || CARBS_COLORS[0] }
 const sections = document.getElementById('sections')
 const leftNavEl = document.getElementById('left-nav')
+const mobileNavBackBtn = document.getElementById('mobile-nav-back-btn')
 const addPageBtn = document.getElementById('add-page-btn')
 const deletePageItemsBtn = document.getElementById('delete-page-items-btn')
 const addLinkBtn = document.getElementById('add-link-btn')
@@ -1298,6 +1299,7 @@ async function openPdfSource(source, file=null){
 function togglePdfMode(){
   pdfModeOpen = !pdfModeOpen
   document.body.classList.toggle('pdf-mode', pdfModeOpen)
+  document.body.classList.toggle('mobile-page-open', pdfModeOpen)
   if(pdfModeOpen && !pdfDocument && pdfSavedSource) void openPdfSource(pdfSavedSource)
   renderThemeSwitcher()
 }
@@ -3165,6 +3167,7 @@ function renderThemeSwitcher(){
   createButton.textContent = '🎬'
   createButton.addEventListener('click', ()=>{
     createMode = !createMode
+    document.body.classList.toggle('mobile-page-open', createMode)
     featureShortcutEditId = ''
     renderThemeSwitcher()
     renderLeftNav()
@@ -6095,6 +6098,7 @@ function setCurrentPage(pageId){
   saveScrollPositionForCurrentView()
   dividerInsertMode = false
   currentPageId = known ? pid : 'home'
+  document.body.classList.add('mobile-page-open')
   saveCurrentPageId()
   if(isMusicPage(currentPageId)) warmMusicYouTubePlayer()
   savedPagesPanelOpen = false
@@ -7792,6 +7796,7 @@ function renderLeftNav(){
       button.dataset.createPageId = page.id
       button.addEventListener('click', ()=>{
         currentCreatePageId = page.id
+        document.body.classList.add('mobile-page-open')
         renderLeftNav()
         render()
       })
@@ -7800,6 +7805,16 @@ function renderLeftNav(){
     })
     return
   }
+
+  const homeRow = document.createElement('div')
+  homeRow.className = 'page-link-row'
+  const homeButton = document.createElement('button')
+  homeButton.type = 'button'
+  homeButton.className = `page-link mobile-home-link${currentPageId==='home' ? ' selected' : ''}`
+  homeButton.textContent = 'Home'
+  homeButton.addEventListener('click', ()=>setCurrentPage('home'))
+  homeRow.appendChild(homeButton)
+  leftNavEl.appendChild(homeRow)
 
   if(savedPagesPanelOpen){
     const savedPages = getSavedPages()
@@ -8688,6 +8703,16 @@ if(addLinkBtn){
 
 if(deletePageItemsBtn){
   deletePageItemsBtn.addEventListener('click', togglePageDeleteMode)
+}
+
+if(mobileNavBackBtn){
+  mobileNavBackBtn.addEventListener('click', ()=>{
+    if(pdfModeOpen){
+      togglePdfMode()
+      return
+    }
+    document.body.classList.remove('mobile-page-open')
+  })
 }
 
 if(savedPagesBtn){
