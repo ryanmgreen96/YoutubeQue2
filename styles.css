@@ -584,9 +584,13 @@ body.pdf-mode .theme-switcher{max-width:calc(100% - 12px)}
 
 @media (max-width:1200px){header{left:11%;width:71%}main{grid-template-columns:11% 71% 18%}.sky-toggle-btn{left:46.5%}.grid{grid-template-columns:repeat(4,1fr)}.thumb{height:110px}.movie-list-grid{column-count:3}}
 @media (max-width:800px){
-  header{left:0;width:100%}
+  body{display:flex;flex-direction:column;height:100vh;height:100dvh}
+  header{position:relative;top:auto;left:auto;width:100%;height:auto;min-height:94px;flex:0 0 auto}
   .topbar-role-grid{grid-template-rows:repeat(2,18px)}
-  main{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr);height:100vh;height:100dvh;padding-top:94px}
+  .topbar-link-track{flex-wrap:wrap;overflow:visible;scrollbar-width:none}
+  .topbar-link-track::-webkit-scrollbar{display:none}
+  .topbar-link-icon{flex:0 0 auto}
+  main{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr);flex:1;min-height:0;height:auto;padding-top:0}
   .sky-toggle-btn{left:50%}
   .side-bar{display:none}
   .left-bar{display:block;min-height:0;padding:12px 12px 68px;overflow:hidden}
